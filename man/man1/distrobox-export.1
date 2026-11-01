@@ -66,6 +66,20 @@ distrobox\-export \-\-app /opt/application/my\-app.desktop
 This will skip searching for the desktopfile in canonical paths, and
 just use the provided file path.
 .PP
+\f[B]Window grouping on Wayland\f[R]
+.PP
+Exports keep their container-prefixed desktop filenames.
+On Wayland, when Python 3 and pacman, dpkg-query, or rpm are available,
+Distrobox inspects Electron package metadata for its native desktop ID.
+For example, Codium can declare VSCodium as its X11 class but use codium
+on Wayland. The export sets StartupWMClass=codium automatically.
+No extra arguments are required, including when exporting through a GUI.
+.PP
+Detection does not launch applications. Missing tools, unpackaged apps,
+packed or ambiguous metadata fall back to the desktop filename.
+Applications that change identity at runtime may still require a separate fix.
+Identical IDs across containers can remain ambiguous to the desktop.
+.PP
 \f[B]Binary export example\f[R]
 .IP
 .EX

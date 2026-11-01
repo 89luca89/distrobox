@@ -31,6 +31,8 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
+      - name: Test Electron Wayland window identity
+        run: python3 hack/test/test-electron-window-class.py
       - run: make test
 
   golangci:
