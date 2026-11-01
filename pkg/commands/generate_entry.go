@@ -32,7 +32,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/89luca89/distrobox/internal/executable"
 	"github.com/89luca89/distrobox/internal/userenv"
 	pkgconfig "github.com/89luca89/distrobox/pkg/config"
 )
@@ -112,11 +111,8 @@ func (c *GenerateEntryCommand) Execute(
 	// Determine DistroboxPath
 	distroboxPath := opts.DistroboxPath
 	if distroboxPath == "" {
-		p, err := executable.Path()
-		if err != nil {
-			return fmt.Errorf("cannot read distrobox path, %w", err)
-		}
-		distroboxPath = p
+		// Resolve the active installation through the desktop session's PATH.
+		distroboxPath = "distrobox"
 	}
 
 	// Create the desktop entries for all the containers

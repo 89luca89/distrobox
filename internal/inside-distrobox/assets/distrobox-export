@@ -294,7 +294,7 @@ if [ "${is_sudo}" -ne 0 ]; then
 fi
 
 # Prefix to add to an existing command to work through the container
-container_command_prefix="${DISTROBOX_PATH:-"distrobox"} enter${rootful:+ ${rootful}} -n ${container_name}${enter_flags:+ ${enter_flags}} --${sudo_prefix:+ ${sudo_prefix}} "
+container_command_prefix="distrobox enter${rootful:+ ${rootful}} -n ${container_name}${enter_flags:+ ${enter_flags}} --${sudo_prefix:+ ${sudo_prefix}} "
 
 if [ -n "${rootful}" ]; then
 	container_command_prefix="env SUDO_ASKPASS=\"${sudo_askpass_path}\" DBX_SUDO_PROGRAM=\"sudo --askpass\" ${container_command_prefix}"
@@ -474,7 +474,7 @@ export_application()
 			# shellcheck disable=SC2086
 			find ${canon_dirs} -type f -print -o -type l -print | sed 's/./\\&/g' |
 				xargs -I{} grep -l -e "Exec=.*${exported_app}.*" -e "Name=.*${exported_app}.*" "{}" | sed 's/./\\&/g' |
-				xargs -I{} grep -L -e "Exec=.*${DISTROBOX_PATH:-"distrobox"}.*enter.*" "{}" | sed 's/./\\&/g' |
+				xargs -I{} grep -EL -e 'Exec=.*distrobox(-enter|[[:space:]]+enter)([[:space:]]|$)' "{}" | sed 's/./\\&/g' |
 				xargs -I{} printf "%s¤" "{}"
 		)
 	fi
@@ -636,11 +636,11 @@ list_exported_applications()
 {
 	# In this phase we search for applications exported.
 	# First find command will grep through all files in the canonical directories
-	# and only list files that contain the $DISTROBOX_PATH.
+	# and only list files that invoke distrobox enter or distrobox-enter.
 	desktop_files=$(
 		# shellcheck disable=SC2086
 		find "/run/host${host_home}/.local/share/applications" -type f -print -o -type l -print 2> /dev/null | sed 's/./\\&/g' |
-			xargs -I{} grep -l -e "Exec=.*${DISTROBOX_PATH:-"distrobox"}.*enter.*" "{}" | sed 's/./\\&/g' |
+			xargs -I{} grep -El -e 'Exec=.*distrobox(-enter|[[:space:]]+enter)([[:space:]]|$)' "{}" | sed 's/./\\&/g' |
 			xargs -I{} printf "%s¤" "{}"
 	)
 
