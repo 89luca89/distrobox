@@ -1779,6 +1779,12 @@ EOF
 		libvulkan_intel
 		libvulkan_radeon
 	"
+	# If the image already ships a man page viewer (e.g. mandoc, which
+	# provides and conflicts with "man"), do not force GNU man on it.
+	if command -v man > /dev/null 2>&1 || rpm -q --whatprovides man > /dev/null 2>&1; then
+		# shellcheck disable=SC2086
+		deps="$(printf '%s\n' ${deps} | grep -v -x -e 'man')"
+	fi
 	# zypper reserves exit codes >= 100 as informational: the transaction
 	# committed, but something is worth noting - e.g. 106 (a repo was skipped) or
 	# 107 (a package %post script failed, common in containers). Treat those as
