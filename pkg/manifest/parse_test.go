@@ -390,3 +390,48 @@ image=img_c
 	require.ErrorContains(t, err, "circular include detected: a")
 	assert.Nil(t, parsed)
 }
+
+func TestParse_ExportedBinsPathExpandsTilde(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	// The example from the docs, followed by trailing blank lines (issue #2237).
+	rawManifest := `
+[tilde]
+image=archlinux:latest
+exported_bins="/usr/bin/rsync"
+exported_bins_path="~/.local/bin"
+
+[bare]
+image=archlinux:latest
+exported_bins_path=~
+
+[absolute]
+image=archlinux:latest
+exported_bins_path=/opt/bin
+
+[other-user]
+image=archlinux:latest
+exported_bins_path=~bob/bin
+
+[default]
+image=archlinux:latest
+
+
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.NoError(t, err)
+	require.Len(t, parsed, 5)
+
+	assert.Equal(t, home+"/.local/bin", parsed[0].ExportedBinsPath)
+	assert.Equal(t, home, parsed[1].ExportedBinsPath)
+	assert.Equal(t, "/opt/bin", parsed[2].ExportedBinsPath)
+	// only the current user's ~ is expanded, as in a shell without a user database lookup
+	assert.Equal(t, "~bob/bin", parsed[3].ExportedBinsPath)
+	assert.Equal(t, home+"/.local/bin", parsed[4].ExportedBinsPath)
+}
