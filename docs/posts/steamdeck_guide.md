@@ -17,7 +17,7 @@ This installs the v1 stable release by default. To install the v2 Go release can
 
 You can also specify a particular release tag with `--version` (or `-V`):
 
-`curl -s https://raw.githubusercontent.com/89luca89/distrobox/main/install | sh -s -- --prefix $HOME/.local --version 1.8.2.5`
+`curl -s https://raw.githubusercontent.com/89luca89/distrobox/main/install | sh -s -- --prefix $HOME/.local --version 1.8.2.6`
 
 After installing, create the file `~/.distroboxrc` if it doesn't already exist.
 Open it with:
