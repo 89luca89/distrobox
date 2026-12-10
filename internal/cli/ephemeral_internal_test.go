@@ -39,7 +39,12 @@ import (
 func runEphemeral(t *testing.T, argv ...string) containermanager.EnterOptions {
 	t.Helper()
 
-	spy := &spyContainerManager{}
+	return runEphemeralWithSpy(t, &spyContainerManager{}, argv...)
+}
+
+func runEphemeralWithSpy(t *testing.T, spy *spyContainerManager, argv ...string) containermanager.EnterOptions {
+	t.Helper()
+
 	cmd := newEphemeralCommand(config.DefaultValues())
 
 	// Replace the production Before hook (which would auto-detect a
@@ -147,4 +152,16 @@ func TestEphemeralCommand_ContainerNameFromFlag(t *testing.T) {
 
 	assert.Equal(t, "my-ephemeral", opts.ContainerName)
 	assert.Equal(t, []string{"echo", "ciao"}, opts.CustomCommand)
+}
+
+// TestEphemeralCommand_PullFlag ensures --pull reaches the create step, so
+// the image is pulled even when it already exists locally.
+func TestEphemeralCommand_PullFlag(t *testing.T) {
+	spy := &spyContainerManager{imageExistsResult: true}
+	runEphemeralWithSpy(t, spy, "ephemeral", "--image", "alpine", "--pull")
+	assert.Equal(t, 1, spy.pulls)
+
+	spy = &spyContainerManager{imageExistsResult: true}
+	runEphemeralWithSpy(t, spy, "ephemeral", "--image", "alpine")
+	assert.Equal(t, 0, spy.pulls)
 }
