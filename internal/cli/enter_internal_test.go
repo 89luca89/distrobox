@@ -47,6 +47,10 @@ type spyContainerManager struct {
 	mu           sync.Mutex
 	calls        []containermanager.EnterOptions
 	existsResult bool
+	// imageExistsResult makes ImageExists report the image as present;
+	// pulls counts PullImage calls.
+	imageExistsResult bool
+	pulls             int
 }
 
 func (s *spyContainerManager) Enter(_ context.Context, opts containermanager.EnterOptions, _ *ui.Progress, _ *ui.Printer) error {
@@ -79,9 +83,14 @@ func (s *spyContainerManager) NeedsMigration(_ context.Context, _ string) (bool,
 	return false, nil
 }
 func (s *spyContainerManager) ImageExists(_ context.Context, _ string) bool {
-	return false
+	return s.imageExistsResult
 }
-func (s *spyContainerManager) PullImage(_ context.Context, _, _ string, _ bool) error { return nil }
+func (s *spyContainerManager) PullImage(_ context.Context, _, _ string, _ bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls++
+	return nil
+}
 
 // runEnter runs the enter subcommand with the given argv (starting from
 // "enter") against a spy container manager and returns the EnterOptions
