@@ -137,8 +137,8 @@ func resolveIncludes(cfg *ini.File, section *ini.Section, processing, processed 
 			continue
 		}
 
-		src := cfg.Section(includeName)
-		if src == nil || src.Name() == ini.DefaultSection {
+		src, err := cfg.GetSection(includeName)
+		if err != nil || src.Name() == ini.DefaultSection {
 			return fmt.Errorf("included section [%s] not found", includeName)
 		}
 
