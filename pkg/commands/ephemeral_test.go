@@ -31,6 +31,7 @@ import (
 
 	"github.com/89luca89/distrobox/pkg/commands"
 	"github.com/89luca89/distrobox/pkg/config"
+	"github.com/89luca89/distrobox/pkg/containermanager"
 	"github.com/89luca89/distrobox/pkg/internal/testutil"
 	"github.com/89luca89/distrobox/pkg/ui"
 )
@@ -80,4 +81,44 @@ func TestEphemeralCommand_EmptyCustomCommandIsNotForwardedAsArgs(t *testing.T) {
 	opts := getEnterOptions(mock.Spy, 0)
 	assert.Equal(t, "ephemeral-no-cmd", opts.ContainerName)
 	assert.Empty(t, opts.CustomCommand, "expected no custom command to be forwarded")
+}
+
+func TestEphemeralCommand_Cleanup(t *testing.T) {
+	const name = "ephemeral-test"
+
+	for _, tc := range []struct {
+		name   string
+		dryRun bool
+	}{
+		{name: "normal run"},
+		{name: "dry run", dryRun: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("XDG_DATA_HOME", t.TempDir())
+			mock := &testutil.MockContainerManager{
+				ListContainersResult: []containermanager.Container{
+					{Name: name, Labels: map[string]string{"manager": "distrobox"}},
+				},
+			}
+			cmd := newTestEphemeralCommand(mock)
+			err := cmd.Execute(context.Background(), commands.EphemeralOptions{
+				CreateOptions: commands.CreateOptions{
+					ContainerName:  name,
+					ContainerImage: "alpine:latest",
+					DryRun:         tc.dryRun,
+				},
+			})
+			require.NoError(t, err)
+			require.Len(t, mock.Spy.Enter, 1)
+
+			if tc.dryRun {
+				assert.Empty(t, mock.Spy.ListContainers)
+				assert.Empty(t, mock.Spy.Remove)
+				return
+			}
+			require.Len(t, mock.Spy.Remove, 1)
+			assert.Equal(t, name, mock.Spy.Remove[0][0])
+		})
+	}
 }
