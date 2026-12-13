@@ -205,7 +205,13 @@ fi
 [ -z "${XDG_RUNTIME_DIR:-}" ] && XDG_RUNTIME_DIR="/run/user/$(id -ru)"
 [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$(id -ru)/bus"
 XDG_RUNTIME_DIR="/run/host/${XDG_RUNTIME_DIR}"
-DBUS_SESSION_BUS_ADDRESS="unix:path=/run/host/$(echo "${DBUS_SESSION_BUS_ADDRESS}" | cut -d '=' -f2-)"
+dbus_session_bus_path="$(echo "${DBUS_SESSION_BUS_ADDRESS}" | cut -d '=' -f2-)"
+# The user may already point the session bus at the host's socket, e.g. to reach host portals.
+case "${dbus_session_bus_path}" in
+	/run/host/*) ;;
+	*) dbus_session_bus_path="/run/host/${dbus_session_bus_path}" ;;
+esac
+DBUS_SESSION_BUS_ADDRESS="unix:path=${dbus_session_bus_path}"
 
 ###
 # This workaround is needed because of a bug in gio (used by xdg-open) where
