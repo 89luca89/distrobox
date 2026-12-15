@@ -267,8 +267,22 @@ func Btoi(b bool) int {
 func BuildContainerPath(cleanPath bool, hostPath string, containerPath string) string {
 	standardPaths := []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"}
 
+	// Like the reference shell (distrobox-enter), start from the PATH set in
+	// the container's image config, so image-specific directories such as
+	// /go/bin or /usr/local/cargo/bin stay reachable.
+	var containerSegments []string
+	if containerPath != "" {
+		containerSegments = strings.Split(containerPath, ":")
+	}
+
 	if cleanPath {
-		return strings.Join(standardPaths, ":")
+		paths := slices.Clone(containerSegments)
+		for _, sp := range standardPaths {
+			if !slices.Contains(paths, sp) {
+				paths = append(paths, sp)
+			}
+		}
+		return strings.Join(paths, ":")
 	}
 
 	// If no host PATH, use the container's PATH if available
@@ -279,12 +293,13 @@ func BuildContainerPath(cleanPath bool, hostPath string, containerPath string) s
 		return strings.Join(standardPaths, ":")
 	}
 
-	// Add standard paths not in host PATH
+	// Append the container's paths and the standard paths that the host PATH
+	// does not already contain.
 	hostSegments := strings.Split(hostPath, ":")
 	var additionalPaths []string
-	for _, sp := range standardPaths {
-		if !slices.Contains(hostSegments, sp) {
-			additionalPaths = append(additionalPaths, sp)
+	for _, p := range append(containerSegments, standardPaths...) {
+		if p != "" && !slices.Contains(hostSegments, p) && !slices.Contains(additionalPaths, p) {
+			additionalPaths = append(additionalPaths, p)
 		}
 	}
 
