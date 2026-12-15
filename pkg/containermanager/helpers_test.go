@@ -80,6 +80,17 @@ func TestFilterEnvVars(t *testing.T) {
 	}
 }
 
+// TestFilterEnvVarsDropsBashFuncs ensures exported bash functions (BASH_FUNC_name%%
+// with a multiline "() { ...\n}" value) are not forwarded as --env, which would
+// break the container shell's function import.
+func TestFilterEnvVarsDropsBashFuncs(t *testing.T) {
+	t.Setenv("BASH_FUNC_mc%%", "() {  . /usr/share/mc/mc-wrapper.sh\n}")
+
+	for _, e := range containermanager.FilterEnvVars() {
+		assert.False(t, strings.HasPrefix(e, "BASH_FUNC_"), "exported bash function leaked into --env: %q", e)
+	}
+}
+
 // TestGetWorkDir covers the /run/host prefixing and the noWorkDir branch.
 func TestGetWorkDir(t *testing.T) {
 	wd, err := os.Getwd()
