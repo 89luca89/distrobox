@@ -301,11 +301,16 @@ for a more detailed guide.
 Configuration files can be placed in the following paths, from the least important
 to the most important:
 
-- /usr/share/distrobox/distrobox.conf
-- /usr/etc/distrobox/distrobox.conf
-- /etc/distrobox/distrobox.conf
-- ${HOME}/.config/distrobox/distrobox.conf
-- ${HOME}/.distroboxrc
+- `../share/distrobox/distrobox.conf` relative to the directory containing the
+  resolved `distrobox` executable (for NixOS)
+- `/usr/share/distrobox/distrobox.conf`
+- `/usr/share/defaults/distrobox/distrobox.conf`
+- `/usr/etc/distrobox/distrobox.conf`
+- `/usr/local/share/distrobox/distrobox.conf`
+- `/etc/distrobox/distrobox.conf`
+- `$XDG_CONFIG_HOME/distrobox/distrobox.conf`, or
+  `$HOME/.config/distrobox/distrobox.conf` if `XDG_CONFIG_HOME` is unset or empty
+- `$HOME/.distroboxrc`
 
 You can specify inside distrobox configurations and distrobox-specific Environment
 variables.
