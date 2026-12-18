@@ -61,6 +61,16 @@ You can also use environment variables to specify container manager and containe
 	DBX_SKIP_WORKDIR
 	DBX_SUDO_PROGRAM
 
+# CONFIGURATION
+
+Distrobox reads user settings from `$XDG_CONFIG_HOME/distrobox/distrobox.conf`
+(or `~/.config/distrobox/distrobox.conf` if `XDG_CONFIG_HOME` is unset or empty),
+then from `~/.distroboxrc`. Later files override earlier ones. Use `key=value`
+entries; shell expressions are not evaluated.
+
+See <https://github.com/89luca89/distrobox/blob/main/docs/README.md#configure-distrobox>
+for the full list of configuration files and examples.
+
 # EXTRA
 
 This command is used to enter the distrobox itself. Personally, I just create multiple profiles in
