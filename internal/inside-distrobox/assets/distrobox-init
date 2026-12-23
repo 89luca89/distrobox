@@ -926,7 +926,9 @@ setup_apt()
 		! locale -a | grep -qi en_us.utf8 || ! locale -a | grep -qi "$(echo "${HOST_LOCALE}" | tr -d '-')"
 	}; then
 		sed -i "s|#.*en_US.UTF-8|en_US.UTF-8|g" /etc/locale.gen
-		sed -i "s|#.*${HOST_LOCALE}|${HOST_LOCALE}|g" /etc/locale.gen
+		# Only uncomment the entry, do not rewrite it: some locales have no codeset
+		# in their name, for example the entry of en_IN.UTF-8 is "en_IN UTF-8"
+		sed -i "s|^#[[:space:]]*\(${HOST_LOCALE}\)|\1|" /etc/locale.gen
 		locale-gen
 		update-locale LC_ALL="${HOST_LOCALE}" LANG="${HOST_LOCALE}"
 		dpkg-reconfigure locales
@@ -1262,7 +1264,7 @@ setup_emerge()
 	# will ensure we don't fallback to C.UTF-8
 	if ! locale -a | grep -qi en_us.utf8 || ! locale -a | grep -qi "$(echo "${HOST_LOCALE}" | tr -d '-')"; then
 		sed -i "s|#.*en_US.UTF-8|en_US.UTF-8|g" /etc/locale.gen
-		sed -i "s|#.*${HOST_LOCALE}|${HOST_LOCALE}|g" /etc/locale.gen
+		sed -i "s|^#[[:space:]]*\(${HOST_LOCALE}\)|\1|" /etc/locale.gen
 		locale-gen
 		cat << EOF > /etc/env.d/02locale
 LANG=${HOST_LOCALE}
@@ -1482,7 +1484,7 @@ setup_pacman()
 	# will ensure we don't fallback to C.UTF-8
 	if ! locale -a | grep -qi en_us.utf8 || ! locale -a | grep -qi "$(echo "${HOST_LOCALE}" | tr -d '-')"; then
 		sed -i "s|#.*en_US.UTF-8|en_US.UTF-8|g" /etc/locale.gen
-		sed -i "s|#.*${HOST_LOCALE}|${HOST_LOCALE}|g" /etc/locale.gen
+		sed -i "s|^#[[:space:]]*\(${HOST_LOCALE}\)|\1|" /etc/locale.gen
 		locale-gen -a
 	fi
 
@@ -1669,7 +1671,7 @@ setup_xbps()
 		! locale -a | grep -qi en_us.utf8 || ! locale -a | grep -qi "$(echo "${HOST_LOCALE}" | tr -d '-')"
 	}; then
 		sed -i "s|#.*en_US.UTF-8|en_US.UTF-8|g" /etc/default/libc-locales
-		sed -i "s|#.*${HOST_LOCALE}|${HOST_LOCALE}|g" /etc/default/libc-locales
+		sed -i "s|^#[[:space:]]*\(${HOST_LOCALE}\)|\1|" /etc/default/libc-locales
 		xbps-reconfigure --force glibc-locales
 	fi
 
