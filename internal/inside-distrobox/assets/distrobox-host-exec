@@ -213,6 +213,31 @@ case "${dbus_session_bus_path}" in
 esac
 DBUS_SESSION_BUS_ADDRESS="unix:path=${dbus_session_bus_path}"
 
+# spawn_on_host will run host-spawn and exit with its status.
+# host-spawn exits with 127 and prints nothing when it cannot reach the
+# org.freedesktop.Flatpak D-Bus service, so point the user to it.
+# Arguments:
+#   host-spawn's arguments
+# Expected global variables:
+#   None
+# Expected env variables:
+#   None
+# Outputs:
+#   print an error if the host does not seem to have Flatpak installed.
+spawn_on_host()
+{
+	host_spawn_status=0
+	host-spawn "$@" || host_spawn_status=$?
+
+	if [ "${host_spawn_status}" -eq 127 ] &&
+		[ ! -e /run/host/usr/share/dbus-1/services/org.freedesktop.Flatpak.service ]; then
+		printf >&2 "Error: could not run the command on the host.\n"
+		printf >&2 "The org.freedesktop.Flatpak D-Bus service was not found, make sure Flatpak is installed on the host.\n"
+	fi
+
+	exit "${host_spawn_status}"
+}
+
 ###
 # This workaround is needed because of a bug in gio (used by xdg-open) where
 # a race condition happens when allocating a pty, leading to the command
@@ -230,11 +255,9 @@ if [ "$(basename "${host_command}")" = "xdg-open" ] ||
 	[ ! -t 1 ] ||
 	! tty > /dev/null 2>&1; then
 
-	host-spawn --no-pty "${host_command}" "$@"
-	# Exit here, we don't continue execution
-	exit $?
+	# Exits here, we don't continue execution
+	spawn_on_host --no-pty "${host_command}" "$@"
 fi
 
-host-spawn "${host_command}" "$@"
-# Exit here, we don't continue execution
-exit $?
+# Exits here, we don't continue execution
+spawn_on_host "${host_command}" "$@"
