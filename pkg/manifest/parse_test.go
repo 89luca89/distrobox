@@ -347,6 +347,22 @@ func TestParse_ExampleManifest(t *testing.T) {
 	assert.Equal(t, []string{"/usr/bin/htop", "/usr/bin/git"}, tw.ExportedBins)
 }
 
+func TestParse_FailMissingInclude(t *testing.T) {
+	rawManifest := `
+[child]
+include=missing
+image=alpine:latest
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.ErrorContains(t, err, "included section [missing] not found")
+	assert.Nil(t, parsed)
+}
+
 func TestParse_FailCircularInclude(t *testing.T) {
 	rawManifest := `
 [a]
