@@ -599,7 +599,9 @@ export_application()
 
 		# In case of an icon in a canonical path, but specified as an absolute
 		# we need to replace the path in the desktop file.
-		sed -i "s|Icon=/usr/share/|Icon=/run/host${host_home}/.local/share/|g" \
+		# The desktop file lives on the host, so the icon path must be the
+		# host's, without the /run/host prefix (only valid inside the container).
+		sed -i "s|Icon=/usr/share/|Icon=${host_home}/.local/share/|g" \
 			"/run/host${host_home}/.local/share/applications/${desktop_home_file}"
 		sed -i "s|pixmaps|icons|g" \
 			"/run/host${host_home}/.local/share/applications/${desktop_home_file}"
