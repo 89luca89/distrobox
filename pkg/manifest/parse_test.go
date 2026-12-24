@@ -59,6 +59,48 @@ start_now=true
 	assert.True(t, parsed[0].StartNow)
 }
 
+func TestParse_InlineComments(t *testing.T) {
+	rawManifest := `
+# a=b # c
+[distrodev] # section
+image="ubuntu:24.04" # quoted
+pull=true	# after a tab
+init_hooks=touch /a; touch /b
+init_hooks=touch /c ; touch /d # comment
+init_hooks=touch /e;
+init_hooks="echo 1 # 2; echo 3"
+init_hooks=curl https://example.com/#anchor
+init_hooks="/opt/x" --flag # comment
+init_hooks="echo \"a # b\"" # comment
+init_hooks="""echo a # b"""
+init_hooks=` + "`echo c # d`\n" + `init_hooks: echo e # comment
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.NoError(t, err)
+	require.Len(t, parsed, 1)
+
+	assert.Equal(t, "distrodev", parsed[0].Name)
+	assert.Equal(t, "ubuntu:24.04", parsed[0].Image)
+	assert.True(t, parsed[0].AlwaysPull)
+	assert.Equal(t, []string{
+		"touch /a; touch /b",
+		"touch /c ; touch /d",
+		"touch /e;",
+		"echo 1 # 2; echo 3",
+		"curl https://example.com/#anchor",
+		`"/opt/x" --flag`,
+		`"echo \"a # b\""`,
+		"echo a # b",
+		"echo c # d",
+		"echo e",
+	}, parsed[0].InitHooks)
+}
+
 func TestParse_SkipUnknownKeys(t *testing.T) {
 	rawManifest := `
 [distrodev]
