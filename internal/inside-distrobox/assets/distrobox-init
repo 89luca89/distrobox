@@ -2370,20 +2370,20 @@ test -z "\${DBUS_SESSION_BUS_ADDRESS:-}" && export DBUS_SESSION_BUS_ADDRESS="uni
 
 # Ensure we have these two variables from the host, so that graphical apps
 # also work in case we use a login session
-if [ -z "\$XAUTHORITY" ]; then
+if [ -z "\$XAUTHORITY" ] && command -v host-spawn > /dev/null 2>&1; then
     export XAUTHORITY="\$(host-spawn sh -c "printf "%s" \\\$XAUTHORITY")"
     # if the variable is still empty, unset it, because empty it could be harmful
     [ -z "\$XAUTHORITY" ] && unset XAUTHORITY
 fi
-if [ -z "\$XAUTHLOCALHOSTNAME" ]; then
+if [ -z "\$XAUTHLOCALHOSTNAME" ] && command -v host-spawn > /dev/null 2>&1; then
     export XAUTHLOCALHOSTNAME="\$(host-spawn sh -c "printf "%s" \\\$XAUTHLOCALHOSTNAME")"
     [ -z "\$XAUTHLOCALHOSTNAME" ] && unset XAUTHLOCALHOSTNAME
 fi
-if [ -z "\$WAYLAND_DISPLAY" ]; then
+if [ -z "\$WAYLAND_DISPLAY" ] && command -v host-spawn > /dev/null 2>&1; then
     export WAYLAND_DISPLAY="\$(host-spawn sh -c "printf "%s" \\\$WAYLAND_DISPLAY")"
     [ -z "\$WAYLAND_DISPLAY" ] && unset WAYLAND_DISPLAY
 fi
-if [ -z "\$DISPLAY" ]; then
+if [ -z "\$DISPLAY" ] && command -v host-spawn > /dev/null 2>&1; then
     export DISPLAY="\$(host-spawn sh -c "printf "%s" \\\$DISPLAY")"
     [ -z "\$DISPLAY" ] && unset DISPLAY
 fi
@@ -2421,20 +2421,20 @@ if status --is-interactive
 
 	# Ensure we have these two variables from the host, so that graphical apps
 	# also work in case we use a login session
-	if test -z \$XAUTHORITY
+	if test -z \$XAUTHORITY; and type -q host-spawn
 		set -gx XAUTHORITY (host-spawn sh -c "printf "%s" \\\$XAUTHORITY")
 		# if the variable is still empty, unset it, because empty it could be harmful
 		test -z \$XAUTHORITY ; and set -e XAUTHORITY
 	end
-	if test -z \$XAUTHLOCALHOSTNAME
+	if test -z \$XAUTHLOCALHOSTNAME; and type -q host-spawn
 		set -gx XAUTHLOCALHOSTNAME (host-spawn sh -c "printf "%s" \\\$XAUTHLOCALHOSTNAME")
 		test -z \$XAUTHLOCALHOSTNAME ; and set -e XAUTHLOCALHOSTNAME
 	end
-	if test -z \$WAYLAND_DISPLAY
+	if test -z \$WAYLAND_DISPLAY; and type -q host-spawn
 		set -gx WAYLAND_DISPLAY (host-spawn sh -c "printf "%s" \\\$WAYLAND_DISPLAY")
 		test -z \$WAYLAND_DISPLAY ; and set -e WAYLAND_DISPLAY
 	end
-	if test -z \$DISPLAY
+	if test -z \$DISPLAY; and type -q host-spawn
 		set -gx DISPLAY (host-spawn sh -c "printf "%s" \\\$DISPLAY")
 		test -z \$DISPLAY ; and set -e DISPLAY
 	end
