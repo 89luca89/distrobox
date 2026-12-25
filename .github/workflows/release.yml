@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - "2.0.0-rc.*"
+      - "[2-9].*"
 
 permissions: {}
 
@@ -78,8 +78,12 @@ jobs:
           if gh release view "${version}" >/dev/null 2>&1; then
             gh release delete "${version}" --yes
           fi
+          prerelease=false
+          if [[ "${version}" == *-* ]]; then
+            prerelease=true
+          fi
           gh release create "${version}" \
             --title "${version}" \
             --generate-notes \
-            --prerelease \
+            --prerelease="${prerelease}" \
             artifacts/*
