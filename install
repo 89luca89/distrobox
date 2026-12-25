@@ -28,7 +28,7 @@
 # architecture detection is needed (pure POSIX shell).
 #
 # v2 (--v2 or any 2.* tag): fetches the bundled release artefact
-# (distrobox-linux-{amd64,arm64}.tar.gz) for the detected architecture
+# (distrobox-linux-{amd64,arm64,ppc64le}.tar.gz) for the detected architecture
 # plus the source tarball for the in-container helpers
 # (init/export/host-exec), man pages, completions, and icons.
 #
@@ -247,7 +247,11 @@ else
 	# it to get the pre-built Go binary.
 	printf >&2 "%b Downloading bundled binary...%b\n" "${BOLD_RED}" "${CLEAR}"
 	# shellcheck disable=SC2086
-	${download} bundle.tar.gz "https://github.com/${REPO}/releases/download/${VERSION}/distrobox-linux-${arch}.tar.gz"
+	if ! ${download} bundle.tar.gz "https://github.com/${REPO}/releases/download/${VERSION}/distrobox-linux-${arch}.tar.gz"; then
+		printf >&2 "Error: cannot download distrobox-linux-%s.tar.gz for release %s\n" "${arch}" "${VERSION}"
+		printf >&2 "(that release may not ship binaries for this architecture)\n"
+		exit 1
+	fi
 	mkdir -p bundle
 	tar -xzf bundle.tar.gz -C bundle
 
