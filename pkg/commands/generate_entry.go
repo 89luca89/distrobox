@@ -158,7 +158,12 @@ func (c *GenerateEntryCommand) resolveTargets(
 			images[container.Name] = container.Image
 		}
 		return names, images, "auto", nil
-	case opts.ContainerName != "":
+	default:
+		containerName := opts.ContainerName
+		if containerName == "" {
+			containerName = defaultContainerName
+		}
+
 		// Look up the container's image so auto-detection keys off the distro
 		// (image) rather than the box name: a box named "dev" running
 		// Ubuntu should still get the Ubuntu icon. Non-fatal if the manager
@@ -167,19 +172,17 @@ func (c *GenerateEntryCommand) resolveTargets(
 		if listResult, err := c.listCommand.Execute(ctx); err == nil {
 			found := false
 			for _, container := range listResult.Containers {
-				if container.Name == opts.ContainerName {
-					images[opts.ContainerName] = container.Image
+				if container.Name == containerName {
+					images[containerName] = container.Image
 					found = true
 					break
 				}
 			}
 			if !found && !opts.Delete {
-				return nil, nil, "", fmt.Errorf("cannot find container %s, please create it first", opts.ContainerName)
+				return nil, nil, "", fmt.Errorf("cannot find container %s, please create it first", containerName)
 			}
 		}
-		return []string{opts.ContainerName}, images, opts.Icon, nil
-	default:
-		return []string{defaultContainerName}, nil, opts.Icon, nil
+		return []string{containerName}, images, opts.Icon, nil
 	}
 }
 
