@@ -606,7 +606,7 @@ func (d *Docker) Enter(
 	}
 
 	if _, err := d.run(ctx, append(command, commandArgs...), runOptions{Interactive: true}); err != nil {
-		return err
+		return fmt.Errorf("failed to run the command in the container: %w", containermanager.NewExitError(err))
 	}
 
 	return nil

@@ -553,7 +553,11 @@ func TestDockerEnterPropagatesStartError(t *testing.T) {
 	)
 
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "failed to start container")
+	require.ErrorContains(t, err, "failed to start container")
+
+	// A failed start is a distrobox error, not the command's exit status.
+	var exitErr *containermanager.ExitError
+	assert.NotErrorAs(t, err, &exitErr)
 }
 
 func TestDockerEnterPropagatesExecError(t *testing.T) {
@@ -574,7 +578,12 @@ func TestDockerEnterPropagatesExecError(t *testing.T) {
 	)
 
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "exit status 7")
+	require.ErrorContains(t, err, "exit status 7")
+
+	// The command's exit status is kept so that distrobox can exit with it.
+	var exitErr *containermanager.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, 7, exitErr.Code)
 }
 
 func TestDockerInspectContainer(t *testing.T) {

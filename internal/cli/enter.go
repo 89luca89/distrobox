@@ -151,9 +151,24 @@ func enterAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) erro
 	enterCmd := commands.NewEnterCommand(cfg, containerManager, progress, printer)
 	_, err := enterCmd.Execute(ctx, options)
 	if err != nil {
+		if exit := commandExitStatus(err); exit != nil {
+			return exit
+		}
 		return fmt.Errorf("failed to execute enter command: %w", err)
 	}
 
+	return nil
+}
+
+// commandExitStatus turns the failure of the command run inside the
+// container into a cli.Exit carrying its exit status, so that distrobox
+// exits with that status and prints nothing more, as distrobox-enter did by
+// exec'ing the container manager. It returns nil for any other error.
+func commandExitStatus(err error) error {
+	var exitErr *containermanager.ExitError
+	if errors.As(err, &exitErr) {
+		return cli.Exit("", exitErr.Code) //nolint:wrapcheck // urfave exits with this status; there is nothing to wrap
+	}
 	return nil
 }
 
