@@ -156,10 +156,43 @@ if echo "${architecture}" | grep -q armv; then
 	architecture="$(echo "${architecture}" | grep -Eo "armv[0-9]+")"
 fi
 
+# host_spawn_needs_install will check whether host-spawn is missing or older
+# than the version we pin.
+# Arguments:
+#   None
+# Expected global variables:
+#   host_spawn_version: minimum host-spawn version
+# Expected env variables:
+#   None
+# Outputs:
+#   return 0 if host-spawn should be (re)installed, 1 otherwise.
+host_spawn_needs_install()
+{
+	if ! command -v host-spawn > /dev/null 2>&1; then
+		return 0
+	fi
+	installed_version="$(host-spawn --version 2> /dev/null || :)"
+	case "${installed_version}" in
+		v[0-9]* | [0-9]*) ;;
+		"")
+			# No output: the binary is broken or cannot run here, replace it.
+			return 0
+			;;
+		*)
+			# Distro packages may build host-spawn without a release version
+			# (e.g. Fedora reports "HEAD"). Trust them instead of replacing
+			# them: they are the only option on architectures that upstream
+			# publishes no prebuilt binary for, such as ppc64le.
+			return 1
+			;;
+	esac
+	installed_version="${installed_version#v}"
+	[ "$(printf "%s\n%s\n" "${host_spawn_version#v}" "${installed_version}" |
+		sort -V | head -n 1)" != "${host_spawn_version#v}" ]
+}
+
 # Setup host-spawn as a way to execute commands back on the host
-if ! command -v host-spawn > /dev/null ||
-	[ "$(printf "%s\n%s\n" "${host_spawn_version}" "$(host-spawn --version)" |
-		sort -V | head -n 1)" != "${host_spawn_version}" ]; then
+if host_spawn_needs_install; then
 
 	# if non-interactive flag flag hasn't been set
 	if [ "${non_interactive}" -eq 0 ]; then
@@ -175,15 +208,30 @@ if ! command -v host-spawn > /dev/null ||
 	case "${response}" in
 		y | Y | Yes | yes | YES)
 			# Download matching version with current distrobox
-			if ! ${download_command} /tmp/host-spawn \
+			if [ -n "${download_command}" ] && ${download_command} /tmp/host-spawn \
 				"https://github.com/1player/host-spawn/releases/download/${host_spawn_version}/host-spawn-${architecture}"; then
 
-				printf "Error: Cannot download host-spawn\n"
-				exit 1
-			fi
-			if [ -e /tmp/host-spawn ]; then
-				${sudo_command} sh -c "mv /tmp/host-spawn /usr/bin/"
-				${sudo_command} sh -c "chmod +x /usr/bin/host-spawn"
+				if [ -e /tmp/host-spawn ]; then
+					${sudo_command} sh -c "mv /tmp/host-spawn /usr/bin/"
+					${sudo_command} sh -c "chmod +x /usr/bin/host-spawn"
+				fi
+			else
+				rm -f /tmp/host-spawn 2> /dev/null || :
+				# Upstream does not publish binaries for every architecture
+				# (e.g. ppc64le): keep using an installed host-spawn if any.
+				if command -v host-spawn > /dev/null 2>&1; then
+					printf >&2 "Warning: cannot download host-spawn %s for %s, using the installed one.\n" \
+						"${host_spawn_version}" "${architecture}"
+				else
+					printf >&2 "Error: Cannot download host-spawn %s for %s.\n" \
+						"${host_spawn_version}" "${architecture}"
+					if [ -z "${download_command}" ]; then
+						printf >&2 "Neither curl nor wget is installed in the container.\n"
+					fi
+					printf >&2 "If no prebuilt binary exists for this architecture, install host-spawn\n"
+					printf >&2 "in the container with its package manager (e.g. dnf install host-spawn).\n"
+					exit 1
+				fi
 			fi
 			;;
 		n | N | No | no | NO)

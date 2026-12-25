@@ -28,7 +28,7 @@
 # architecture detection is needed (pure POSIX shell).
 #
 # v2 (--v2 or any 2.* tag): fetches the bundled release artefact
-# (distrobox-linux-{amd64,arm64}.tar.gz) for the detected architecture
+# (distrobox-linux-{amd64,arm64,ppc64le}.tar.gz) for the detected architecture
 # plus the source tarball for the in-container helpers
 # (init/export/host-exec), man pages, completions, and icons.
 #
@@ -66,7 +66,7 @@ Options:
 	-v/--verbose:	show more verbosity
 
 Requires: tar plus either curl or wget. The v2 path additionally needs
-linux-amd64 or linux-arm64 (matching the published release artefacts).
+linux-amd64, linux-arm64 or linux-ppc64le (matching the published release artefacts).
 
 To uninstall, use the companion ./uninstall script.
 EOF
@@ -182,8 +182,9 @@ if [ "${install_v1}" -ne 1 ]; then
 	case "$(uname -m)" in
 		x86_64 | amd64) arch="amd64" ;;
 		aarch64 | arm64) arch="arm64" ;;
+		ppc64le) arch="ppc64le" ;;
 		*)
-			printf >&2 "Error: unsupported architecture %s (release artefacts are linux-amd64 and linux-arm64)\n" "$(uname -m)"
+			printf >&2 "Error: unsupported architecture %s (release artefacts are linux-amd64, linux-arm64 and linux-ppc64le)\n" "$(uname -m)"
 			exit 1
 			;;
 	esac
@@ -246,7 +247,11 @@ else
 	# it to get the pre-built Go binary.
 	printf >&2 "%b Downloading bundled binary...%b\n" "${BOLD_RED}" "${CLEAR}"
 	# shellcheck disable=SC2086
-	${download} bundle.tar.gz "https://github.com/${REPO}/releases/download/${VERSION}/distrobox-linux-${arch}.tar.gz"
+	if ! ${download} bundle.tar.gz "https://github.com/${REPO}/releases/download/${VERSION}/distrobox-linux-${arch}.tar.gz"; then
+		printf >&2 "Error: cannot download distrobox-linux-%s.tar.gz for release %s\n" "${arch}" "${VERSION}"
+		printf >&2 "(that release may not ship binaries for this architecture)\n"
+		exit 1
+	fi
 	mkdir -p bundle
 	tar -xzf bundle.tar.gz -C bundle
 
