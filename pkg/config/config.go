@@ -27,6 +27,8 @@ import (
 	"strings"
 
 	"gopkg.in/ini.v1"
+
+	"github.com/89luca89/distrobox/internal/selfpath"
 )
 
 type Values struct {
@@ -281,7 +283,7 @@ func resolveScriptsDir() string {
 	}
 
 	// then check the path where main distrobox is installed
-	if exe, err := os.Executable(); err == nil {
+	if exe, err := selfpath.Path(); err == nil {
 		return filepath.Dir(exe)
 	}
 

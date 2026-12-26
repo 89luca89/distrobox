@@ -34,6 +34,7 @@ import (
 	"time"
 
 	insidedistrobox "github.com/89luca89/distrobox/internal/inside-distrobox"
+	"github.com/89luca89/distrobox/internal/selfpath"
 	"github.com/89luca89/distrobox/internal/userenv"
 	"github.com/89luca89/distrobox/pkg/containermanager"
 	"github.com/89luca89/distrobox/pkg/ui"
@@ -869,7 +870,7 @@ func (d *Docker) generateEnterCommand(
 	cmd = append(cmd, fmt.Sprintf("--workdir=%s", workdir))
 	cmd = append(cmd, fmt.Sprintf("--env=PWD=%s", workdir))
 
-	executablePath, err := os.Executable()
+	executablePath, err := selfpath.Path()
 	if err != nil {
 		return nil, nil, fmt.Errorf("error getting the executable path: %w", err)
 	}
