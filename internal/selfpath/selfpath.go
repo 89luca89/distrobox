@@ -56,6 +56,7 @@ func unresolved(argv0, exe string) string {
 	}
 
 	candidate := filepath.Join(filepath.Dir(invoked), filepath.Base(exe))
+	//nolint:gosec // the path is only compared with exe
 	candidateInfo, err := os.Stat(candidate)
 	if err != nil {
 		return exe
