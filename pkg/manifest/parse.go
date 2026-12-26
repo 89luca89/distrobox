@@ -180,7 +180,7 @@ func sectionToItem(section *ini.Section, env *userenv.UserEnvironment) Item { //
 		case "hostname":
 			item.Hostname = last
 		case "exported_bins_path":
-			item.ExportedBinsPath = last
+			item.ExportedBinsPath = expandHome(last, env.Home)
 
 		case "init":
 			item.Init = parseBool(last)
@@ -244,6 +244,18 @@ func sectionToItem(section *ini.Section, env *userenv.UserEnvironment) Item { //
 // parseBool parses a string as a boolean (true/1).
 func parseBool(s string) bool {
 	return s == "true" || s == "1"
+}
+
+// expandHome replaces a leading ~ or ~/ with home, as the shell did for the
+// documented exported_bins_path="~/.local/bin". ~user is left as written.
+func expandHome(path, home string) string {
+	if path == "~" {
+		return home
+	}
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		return home + "/" + rest
+	}
+	return path
 }
 
 // readData reads data from a local file or a URL.
