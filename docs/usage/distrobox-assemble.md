@@ -7,8 +7,9 @@
 
 `distrobox assemble` takes care of creating or destroying containers in batches,
 based on a manifest file.
-The manifest file by default is `./distrobox.ini`, but can be specified using the
-`--file` flag.
+The manifest file by default is `./distrobox.ini`. If it does not exist,
+`${XDG_CONFIG_HOME:-$HOME/.config}/distrobox/distrobox.ini` is used instead.
+A different file can be specified using the `--file` flag.
 
 # SYNOPSIS
 
