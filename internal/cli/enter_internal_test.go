@@ -21,6 +21,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -47,13 +48,14 @@ type spyContainerManager struct {
 	mu           sync.Mutex
 	calls        []containermanager.EnterOptions
 	existsResult bool
+	enterErr     error // returned by Enter
 }
 
 func (s *spyContainerManager) Enter(_ context.Context, opts containermanager.EnterOptions, _ *ui.Progress, _ *ui.Printer) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, opts)
-	return nil
+	return s.enterErr
 }
 
 // The remaining methods are stubs to satisfy containermanager.ContainerManager.
@@ -112,6 +114,38 @@ func runEnter(t *testing.T, argv ...string) containermanager.EnterOptions {
 	require.NotEmpty(t, spy.calls, "expected Enter to be called for argv %v", argv)
 
 	return spy.calls[0]
+}
+
+// TestEnterCommand_ExitsWithCommandStatus checks that when the command run
+// inside the container fails, distrobox exits with that command's status and
+// prints nothing more, as distrobox-enter did by exec'ing the container
+// manager.
+func TestEnterCommand_ExitsWithCommandStatus(t *testing.T) {
+	spy := &spyContainerManager{
+		existsResult: true,
+		enterErr:     &containermanager.ExitError{Code: 42, Err: errors.New("exit status 42")},
+	}
+	cmd := newEnterCommand(config.DefaultValues())
+	cmd.Before = func(ctx context.Context, _ *cli.Command) (context.Context, error) {
+		return context.WithValue(ctx, containerManagerKey, spy), nil
+	}
+
+	exitCode := -1
+	root := &cli.Command{
+		Commands: []*cli.Command{cmd},
+		// Record the exit status instead of letting urfave call os.Exit.
+		ExitErrHandler: func(_ context.Context, _ *cli.Command, err error) {
+			var coder cli.ExitCoder
+			if errors.As(err, &coder) {
+				exitCode = coder.ExitCode()
+			}
+		},
+	}
+	full := PrepareArgs(root, []string{"distrobox", "enter", "box", "--", "sh", "-c", "exit 42"})
+
+	err := root.Run(t.Context(), full)
+	require.EqualError(t, err, "", "nothing more is printed")
+	assert.Equal(t, 42, exitCode)
 }
 
 // TestEnterCommand_CustomCommandVariants locks down the three equivalent
