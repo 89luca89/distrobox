@@ -911,8 +911,10 @@ func (d *Docker) generateEnterCommand(
 }
 
 func (d *Docker) startContainer(ctx context.Context, containerName string, progress *ui.Progress) error {
-	// Start the container
-	_, err := d.run(ctx, []string{"start", containerName}, runOptions{Interactive: true})
+	// Start the container. Capture the engine's output instead of passing it
+	// through: `docker start` prints the container name on stdout, which would
+	// end up in front of the output of the command run by enter.
+	_, err := d.run(ctx, []string{"start", containerName}, runOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to start container: %w", err)
 	}

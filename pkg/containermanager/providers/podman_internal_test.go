@@ -773,6 +773,44 @@ func TestPodmanEnterPropagatesExecError(t *testing.T) {
 	assert.ErrorContains(t, err, "exit status 7")
 }
 
+// The engine's `start` prints the container name on stdout; entering a
+// stopped container must not put it in front of the command's own output.
+func TestPodmanEnterKeepsStartOutputOffStdout(t *testing.T) {
+	installFakePodmanRuntime(t)
+	t.Setenv("FAKE_INSPECT_STDOUT", podmanFakeInspectJSON("exited"))
+	t.Setenv("FAKE_INSPECT_AFTER_START_STDOUT", podmanFakeInspectJSON("running"))
+	t.Setenv("FAKE_START_STDOUT", "box")
+	t.Setenv("FAKE_LOGS_STDOUT", "container_setup_done")
+	t.Setenv("FAKE_EXEC_STDOUT", "command output")
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+
+	origStdout := os.Stdout
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stdout = w //nolint:reassign // capture what Enter writes to stdout
+
+	err = NewPodman(false, "sudo", false, false).Enter(
+		t.Context(),
+		containermanager.EnterOptions{
+			ContainerName: "box",
+			CustomCommand: []string{"true"},
+			NoTTY:         true,
+			NoWorkDir:     true,
+		},
+		ui.NewDevNullProgress(),
+		ui.NewPrinter(io.Discard, false),
+	)
+
+	w.Close()
+	os.Stdout = origStdout //nolint:reassign // restore original stdout
+
+	var buf bytes.Buffer
+	_, readErr := buf.ReadFrom(r)
+	require.NoError(t, readErr)
+	require.NoError(t, err)
+	assert.Equal(t, "command output\n", buf.String())
+}
+
 func installFakePodmanRuntime(t *testing.T) {
 	t.Helper()
 
@@ -784,12 +822,18 @@ cmd="$1"
 shift
 case "$cmd" in
   inspect)
-    if [ -n "$FAKE_INSPECT_STDOUT" ]; then
+    if [ -n "$FAKE_INSPECT_AFTER_START_STDOUT" ] && [ -e "$0.started" ]; then
+      printf "%s" "$FAKE_INSPECT_AFTER_START_STDOUT"
+    elif [ -n "$FAKE_INSPECT_STDOUT" ]; then
       printf "%s" "$FAKE_INSPECT_STDOUT"
     fi
     exit "${FAKE_INSPECT_EXIT:-0}"
     ;;
   start)
+    : > "$0.started"
+    if [ -n "$FAKE_START_STDOUT" ]; then
+      printf "%s\n" "$FAKE_START_STDOUT"
+    fi
     if [ -n "$FAKE_START_STDERR" ]; then
       printf "%s" "$FAKE_START_STDERR" >&2
     fi
@@ -802,6 +846,9 @@ case "$cmd" in
     exit "${FAKE_LOGS_EXIT:-0}"
     ;;
   exec)
+    if [ -n "$FAKE_EXEC_STDOUT" ]; then
+      printf "%s\n" "$FAKE_EXEC_STDOUT"
+    fi
     if [ -n "$FAKE_EXEC_STDERR" ]; then
       printf "%s" "$FAKE_EXEC_STDERR" >&2
     fi

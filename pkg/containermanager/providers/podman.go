@@ -985,8 +985,10 @@ func (p *Podman) generateEnterCommand(
 }
 
 func (p *Podman) startContainer(ctx context.Context, containerName string, progress *ui.Progress) error {
-	// Start the container
-	_, err := p.run(ctx, []string{"start", containerName}, runOptions{Interactive: true})
+	// Start the container. Capture the engine's output instead of passing it
+	// through: `podman start` prints the container name on stdout, which would
+	// end up in front of the output of the command run by enter.
+	_, err := p.run(ctx, []string{"start", containerName}, runOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to start container: %w", err)
 	}
