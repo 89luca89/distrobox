@@ -646,7 +646,7 @@ setup_rpm_exceptions()
 		for net_mount in \
 			${HOST_MOUNTS_RO} ${HOST_MOUNTS} \
 			'/dev' '/proc' '/sys' '/tmp' \
-			'/etc/hosts' '/etc/resolv.conf' '/etc/passwd' '/etc/shadow'; do
+			'/etc/hostname' '/etc/hosts' '/etc/resolv.conf' '/etc/passwd' '/etc/shadow'; do
 
 			net_mounts="${net_mount}:${net_mounts}"
 		done
