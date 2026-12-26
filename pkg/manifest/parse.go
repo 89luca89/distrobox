@@ -73,7 +73,7 @@ func Parse(ctx context.Context, filepath string) ([]Item, error) {
 		return nil, fmt.Errorf("failed to read manifest: %w", err)
 	}
 
-	cfg, err := ini.LoadSources(ini.LoadOptions{AllowShadows: true}, data)
+	cfg, err := ini.LoadSources(ini.LoadOptions{AllowShadows: true, IgnoreInlineComment: true}, stripInlineComments(data))
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse INI: %w", err)
 	}
@@ -97,6 +97,47 @@ func Parse(ctx context.Context, filepath string) ([]Item, error) {
 	}
 
 	return items, nil
+}
+
+// stripInlineComments removes " # comment" after values. The ini package also
+// starts a comment at ";", which would cut hooks such as "touch /a; touch /b".
+func stripInlineComments(data []byte) []byte {
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		if sep := strings.IndexAny(line, "=:"); sep != -1 {
+			lines[i] = line[:sep+1] + stripInlineComment(strings.TrimLeft(line[sep+1:], " \t"))
+		}
+	}
+	return []byte(strings.Join(lines, "\n"))
+}
+
+// stripInlineComment cuts value at the first "#" after a space or tab. As in the
+// ini package, only a quote at the start of the value protects its content.
+func stripInlineComment(value string) string {
+	if strings.HasPrefix(value, "`") || strings.HasPrefix(value, `"""`) {
+		return value
+	}
+
+	var quote byte
+	escaped := false
+	for i := range len(value) {
+		ch := value[i]
+		switch {
+		case escaped:
+			escaped = false
+		case quote == '"' && ch == '\\':
+			escaped = true
+		case quote != 0:
+			if ch == quote {
+				quote = 0
+			}
+		case i == 0 && (ch == '"' || ch == '\''):
+			quote = ch
+		case ch == '#' && (i == 0 || value[i-1] == ' ' || value[i-1] == '\t'):
+			return value[:i]
+		}
+	}
+	return value
 }
 
 // expandIncludes resolves include= directives by copying keys from referenced sections.
