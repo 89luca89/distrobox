@@ -1997,7 +1997,7 @@ printf "distrobox: Setting up devpts mounts...\n"
 
 # First we need to ensure we have a tty group to assign /dev/pts to
 if ! grep -q tty /etc/group; then
-	printf "%s" 'tty:x:5:' >> /etc/group
+	printf "%s\n" 'tty:x:5:' >> /etc/group
 fi
 
 # Instantiate a new /dev/pts mount, this will ensure pseudoterminals are container-scoped
