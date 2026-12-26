@@ -26,7 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gopkg.in/ini.v1"
+	"unknwon.dev/ini/v2"
 )
 
 type Values struct {
