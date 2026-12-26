@@ -541,7 +541,7 @@ func (d *Docker) run(ctx context.Context, args []string, opts runOptions) (strin
 	cmd.Stderr = &stderr
 
 	if opts.TailLogs {
-		cmd.Stdout = io.MultiWriter(&stdout, os.Stdout)
+		cmd.Stdout = io.MultiWriter(&stdout, os.Stderr)
 		cmd.Stderr = io.MultiWriter(&stderr, os.Stderr)
 	}
 
