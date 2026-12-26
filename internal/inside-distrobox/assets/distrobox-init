@@ -888,7 +888,7 @@ setup_apt()
 		lsof
 		man-db
 		manpages
-		mtr
+		mtr-tiny
 		ncurses-base
 		openssh-client
 		passwd
