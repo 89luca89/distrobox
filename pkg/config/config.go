@@ -139,6 +139,16 @@ func toBool(value string) bool {
 	}
 }
 
+// UserConfigDir returns the user's distrobox configuration directory,
+// ${XDG_CONFIG_HOME:-$HOME/.config}/distrobox.
+func UserConfigDir() string {
+	xdgConfigHome := os.Getenv("XDG_CONFIG_HOME")
+	if xdgConfigHome == "" {
+		xdgConfigHome = filepath.Join(os.Getenv("HOME"), ".config")
+	}
+	return filepath.Join(xdgConfigHome, "distrobox")
+}
+
 // getConfigFilePaths returns a list of configuration file paths in order of priority.
 func getConfigFilePaths() ([]string, error) {
 	execPath, err := os.Executable()
@@ -152,11 +162,6 @@ func getConfigFilePaths() ([]string, error) {
 	}
 
 	selfDir := filepath.Dir(execPath)
-
-	xdgConfigHome := os.Getenv("XDG_CONFIG_HOME")
-	if xdgConfigHome == "" {
-		xdgConfigHome = filepath.Join(os.Getenv("HOME"), ".config")
-	}
 
 	home := os.Getenv("HOME")
 
@@ -173,7 +178,7 @@ func getConfigFilePaths() ([]string, error) {
 		"/usr/etc/distrobox/distrobox.conf",
 		"/usr/local/share/distrobox/distrobox.conf",
 		"/etc/distrobox/distrobox.conf",
-		filepath.Join(xdgConfigHome, "distrobox", "distrobox.conf"),
+		filepath.Join(UserConfigDir(), "distrobox.conf"),
 		filepath.Join(home, ".distroboxrc"),
 	}, nil
 }

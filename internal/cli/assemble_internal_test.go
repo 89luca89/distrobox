@@ -19,7 +19,11 @@
 
 package cli
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestResolveManifestPath_FlagOnly(t *testing.T) {
 	got := resolveManifestPath("/etc/distrobox.ini", nil)
@@ -43,6 +47,8 @@ func TestResolveManifestPath_FlagTakesPrecedenceOverPositional(t *testing.T) {
 }
 
 func TestResolveManifestPath_NoInputsReturnsDefault(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	got := resolveManifestPath("", nil)
 	if got != defaultManifestPath {
 		t.Fatalf("expected default %q, got %q", defaultManifestPath, got)
@@ -50,6 +56,8 @@ func TestResolveManifestPath_NoInputsReturnsDefault(t *testing.T) {
 }
 
 func TestResolveManifestPath_EmptyPositionalSliceReturnsDefault(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	got := resolveManifestPath("", []string{})
 	if got != defaultManifestPath {
 		t.Fatalf("expected default %q, got %q", defaultManifestPath, got)
@@ -57,6 +65,8 @@ func TestResolveManifestPath_EmptyPositionalSliceReturnsDefault(t *testing.T) {
 }
 
 func TestResolveManifestPath_EmptyFirstPositionalReturnsDefault(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	got := resolveManifestPath("", []string{""})
 	if got != defaultManifestPath {
 		t.Fatalf("expected default %q, got %q", defaultManifestPath, got)
@@ -81,5 +91,56 @@ func TestResolveManifestPath_URLPositionalValue(t *testing.T) {
 	got := resolveManifestPath("", []string{"https://example.com/manifest.ini"})
 	if got != "https://example.com/manifest.ini" {
 		t.Fatalf("expected URL positional value, got %q", got)
+	}
+}
+
+func writeManifest(t *testing.T, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "distrobox.ini")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestResolveManifestPath_FallsBackToXDGConfigHome(t *testing.T) {
+	t.Chdir(t.TempDir())
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	want := writeManifest(t, filepath.Join(configHome, "distrobox"))
+
+	if got := resolveManifestPath("", nil); got != want {
+		t.Fatalf("expected %q, got %q", want, got)
+	}
+	if got := resolveManifestPath("/flag.ini", nil); got != "/flag.ini" {
+		t.Fatalf("expected flag value to win, got %q", got)
+	}
+}
+
+func TestResolveManifestPath_FallsBackToHomeConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", home)
+	want := writeManifest(t, filepath.Join(home, ".config", "distrobox"))
+
+	if got := resolveManifestPath("", nil); got != want {
+		t.Fatalf("expected %q, got %q", want, got)
+	}
+}
+
+func TestResolveManifestPath_WorkingDirectoryWinsOverConfig(t *testing.T) {
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	writeManifest(t, workDir)
+	configHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	writeManifest(t, filepath.Join(configHome, "distrobox"))
+
+	if got := resolveManifestPath("", nil); got != defaultManifestPath {
+		t.Fatalf("expected default %q, got %q", defaultManifestPath, got)
 	}
 }

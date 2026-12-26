@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/urfave/cli/v3"
 
@@ -64,6 +65,7 @@ Options:
 
 	--file:			path or URL to the distrobox manifest/ini file
 				(may also be supplied as a positional argument; --file takes precedence)
+				default: ./distrobox.ini, then ${XDG_CONFIG_HOME:-$HOME/.config}/distrobox/distrobox.ini
 	--name/-n:		run against a single entry in the manifest/ini file
 	--replace/-R:		replace already existing distroboxes with matching names
 	--dry-run/-d:		only print the container manager command generated
@@ -112,9 +114,11 @@ const defaultManifestPath = "./distrobox.ini"
 // invocation. Precedence is:
 //  1. the value of the --file flag, if non-empty;
 //  2. the first positional argument, if any;
-//  3. the default manifest path ("./distrobox.ini").
+//  3. the default manifest path ("./distrobox.ini"), if it exists;
+//  4. "distrobox.ini" in the user's distrobox config directory, if it exists;
+//  5. the default manifest path, so that errors refer to it.
 //
-// This mirrors the behavior of the original Bash `distrobox-assemble` script
+// Steps 1 to 3 mirror the behavior of the original Bash `distrobox-assemble` script
 // while keeping the explicit `--file` flag dominant over the implicit
 // positional argument.
 func resolveManifestPath(flagValue string, positional []string) string {
@@ -123,6 +127,12 @@ func resolveManifestPath(flagValue string, positional []string) string {
 	}
 	if len(positional) > 0 && positional[0] != "" {
 		return positional[0]
+	}
+	if _, err := os.Stat(defaultManifestPath); errors.Is(err, os.ErrNotExist) {
+		userManifestPath := filepath.Join(config.UserConfigDir(), "distrobox.ini")
+		if _, err := os.Stat(userManifestPath); err == nil {
+			return userManifestPath
+		}
 	}
 	return defaultManifestPath
 }
