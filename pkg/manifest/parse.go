@@ -30,7 +30,7 @@ import (
 	"os"
 	"strings"
 
-	"gopkg.in/ini.v1"
+	"unknwon.dev/ini/v2"
 
 	"github.com/89luca89/distrobox/internal/userenv"
 )
@@ -73,7 +73,8 @@ func Parse(ctx context.Context, filepath string) ([]Item, error) {
 		return nil, fmt.Errorf("failed to read manifest: %w", err)
 	}
 
-	cfg, err := ini.LoadSources(ini.LoadOptions{AllowShadows: true}, data)
+	// Hooks can contain ";", and URLs can contain "#", so only a "#" after a space starts a comment.
+	cfg, err := ini.Load(data, ini.AllowShadows(true), ini.CommentSymbols("#"), ini.SpaceBeforeInlineComment(true))
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse INI: %w", err)
 	}
@@ -129,7 +130,7 @@ func resolveIncludes(cfg *ini.File, section *ini.Section, processing, processed 
 
 	processing[name] = true
 
-	includes := section.Key("include").ValueWithShadows()
+	includes := section.Key("include").Values()
 	section.DeleteKey("include")
 
 	for _, includeName := range includes {
@@ -147,7 +148,7 @@ func resolveIncludes(cfg *ini.File, section *ini.Section, processing, processed 
 		}
 
 		for _, key := range src.Keys() {
-			for _, v := range key.ValueWithShadows() {
+			for _, v := range key.Values() {
 				if _, err := section.NewKey(key.Name(), v); err != nil {
 					return fmt.Errorf("failed to copy key %s from section [%s]: %w", key.Name(), includeName, err)
 				}
@@ -167,7 +168,7 @@ func sectionToItem(section *ini.Section, env *userenv.UserEnvironment) Item { //
 	item.ExportedBinsPath = env.Home + "/.local/bin"
 
 	for _, key := range section.Keys() {
-		vals := key.ValueWithShadows()
+		vals := key.Values()
 		last := vals[len(vals)-1]
 
 		switch key.Name() {
