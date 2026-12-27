@@ -17,8 +17,8 @@
 // You should have received a copy of the GNU General Public License
 // along with distrobox; if not, see <http://www.gnu.org/licenses/>.
 
-// Package selfpath locates the running distrobox binary.
-package selfpath
+// Package executable locates the running distrobox binary.
+package executable
 
 import (
 	"fmt"

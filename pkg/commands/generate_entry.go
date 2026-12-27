@@ -32,7 +32,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/89luca89/distrobox/internal/selfpath"
+	"github.com/89luca89/distrobox/internal/executable"
 	"github.com/89luca89/distrobox/internal/userenv"
 	pkgconfig "github.com/89luca89/distrobox/pkg/config"
 )
@@ -112,7 +112,7 @@ func (c *GenerateEntryCommand) Execute(
 	// Determine DistroboxPath
 	distroboxPath := opts.DistroboxPath
 	if distroboxPath == "" {
-		p, err := selfpath.Path()
+		p, err := executable.Path()
 		if err != nil {
 			return fmt.Errorf("cannot read distrobox path, %w", err)
 		}

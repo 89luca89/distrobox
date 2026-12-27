@@ -17,7 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with distrobox; if not, see <http://www.gnu.org/licenses/>.
 
-package selfpath //nolint:testpackage // tests the unexported unresolved
+package executable //nolint:testpackage // tests the unexported unresolved
 
 import (
 	"os"
