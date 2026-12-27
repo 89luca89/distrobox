@@ -17,38 +17,71 @@
 // You should have received a copy of the GNU General Public License
 // along with distrobox; if not, see <http://www.gnu.org/licenses/>.
 
-package executable //nolint:testpackage // tests the unexported unresolved
+package executable_test
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/89luca89/distrobox/internal/executable"
 )
 
-func TestUnresolved(t *testing.T) {
-	root := t.TempDir()
-	versioned := filepath.Join(root, "store", "2.0.0", "bin")
-	stable := filepath.Join(root, "bin")
-	other := filepath.Join(root, "other")
-	for _, dir := range []string{versioned, stable, other} {
-		require.NoError(t, os.MkdirAll(dir, 0o755))
+const printPathEnv = "DISTROBOX_TEST_PRINT_PATH"
+
+// TestMain lets TestPath run this binary under different names and PATHs.
+func TestMain(m *testing.M) {
+	if os.Getenv(printPathEnv) == "" {
+		os.Exit(m.Run())
 	}
 
-	exe := filepath.Join(versioned, "distrobox")
-	require.NoError(t, os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(other, "distrobox"), []byte("#!/bin/sh\n"), 0o755))
-	require.NoError(t, os.Symlink("distrobox", filepath.Join(versioned, "distrobox-enter")))
-	for _, name := range []string{"distrobox", "distrobox-enter"} {
-		require.NoError(t, os.Symlink(filepath.Join(versioned, name), filepath.Join(stable, name)))
+	path, err := executable.Path()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	t.Setenv("PATH", stable)
+	fmt.Fprint(os.Stdout, path)
+}
 
-	want := filepath.Join(stable, "distrobox")
-	require.Equal(t, want, unresolved("distrobox", exe), "found on PATH")
-	require.Equal(t, want, unresolved("distrobox-enter", exe), "v1 entry point")
-	require.Equal(t, want, unresolved(want, exe), "absolute path")
-	require.Equal(t, exe, unresolved(filepath.Join(other, "distrobox"), exe), "different file")
-	require.Equal(t, exe, unresolved("missing", exe), "not on PATH")
+func TestPath(t *testing.T) {
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	name := filepath.Base(exe)
+
+	stable := t.TempDir()
+	link := filepath.Join(stable, name)
+	require.NoError(t, os.Symlink(exe, link))
+
+	other := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(other, name), []byte("#!/bin/sh\n"), 0o755))
+
+	tests := []struct {
+		name  string
+		argv0 string
+		path  string
+		want  string
+	}{
+		{"symlink on PATH", name, stable, link},
+		{"v1 alias on PATH", "distrobox-enter", stable, link},
+		{"full path, not on PATH", link, t.TempDir(), link},
+		{"full path to a v1 alias", filepath.Join(stable, "distrobox-enter"), t.TempDir(), link},
+		{"full path, different executable on PATH", link, other, link},
+		{"different executable on PATH", name, other, exe},
+		{"missing from PATH", name, t.TempDir(), exe},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), exe)
+			cmd.Args = []string{tt.argv0}
+			cmd.Env = []string{"PATH=" + tt.path, printPathEnv + "=1"}
+
+			got, err := cmd.Output()
+			require.NoError(t, err)
+			require.Equal(t, tt.want, string(got))
+		})
+	}
 }

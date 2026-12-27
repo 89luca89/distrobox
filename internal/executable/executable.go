@@ -27,44 +27,29 @@ import (
 	"path/filepath"
 )
 
-// Path returns the path of the distrobox binary as the user reaches it, without
-// resolving symlinks.
-//
-// On Linux os.Executable resolves them. Package managers such as Homebrew and
-// Nix link a stable path to a versioned directory, which goes away on upgrade,
-// so the resolved path must not end up in container mounts or desktop entries.
+// Path returns the running executable as it was invoked, by path or from PATH,
+// without resolving symlinks. This keeps stable Homebrew and Nix symlinks in
+// container mounts and desktop entries, even when invoked via a v1 alias such as
+// distrobox-enter. If that is not the same file, Path returns os.Executable's
+// result.
 func Path() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("failed to get executable path: %w", err)
 	}
 
-	return unresolved(os.Args[0], exe), nil
+	// Without a directory in argv0, this is a plain name and LookPath searches PATH.
+	candidate, err := exec.LookPath(filepath.Join(filepath.Dir(os.Args[0]), filepath.Base(exe)))
+	if err == nil && filepath.IsAbs(candidate) && sameFile(candidate, exe) {
+		return candidate, nil
+	}
+
+	return exe, nil
 }
 
-// unresolved returns the binary next to argv0 when it is the same file as exe,
-// and exe otherwise. It keeps exe's name, as argv0 may be a v1 entry point such
-// as distrobox-enter.
-func unresolved(argv0, exe string) string {
-	invoked, err := exec.LookPath(argv0)
-	if err != nil {
-		return exe
-	}
-	invoked, err = filepath.Abs(invoked)
-	if err != nil {
-		return exe
-	}
+func sameFile(a, b string) bool {
+	resolvedA, errA := filepath.EvalSymlinks(a)
+	resolvedB, errB := filepath.EvalSymlinks(b)
 
-	candidate := filepath.Join(filepath.Dir(invoked), filepath.Base(exe))
-	//nolint:gosec // the path is only compared with exe
-	candidateInfo, err := os.Stat(candidate)
-	if err != nil {
-		return exe
-	}
-	exeInfo, err := os.Stat(exe)
-	if err != nil || !os.SameFile(candidateInfo, exeInfo) {
-		return exe
-	}
-
-	return candidate
+	return errA == nil && errB == nil && resolvedA == resolvedB
 }
