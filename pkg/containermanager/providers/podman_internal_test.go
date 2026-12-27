@@ -796,6 +796,13 @@ case "$cmd" in
     exit "${FAKE_START_EXIT:-0}"
     ;;
   logs)
+    if [ -n "$FAKE_LOGS_CALLS" ]; then
+      echo "$*" >> "$FAKE_LOGS_CALLS"
+      if [ -n "$FAKE_LOGS_LATER" ] && [ "$(wc -l < "$FAKE_LOGS_CALLS")" -gt 1 ]; then
+        printf "%s" "$FAKE_LOGS_LATER"
+        exit 0
+      fi
+    fi
     if [ -n "$FAKE_LOGS_STDOUT" ]; then
       printf "%s" "$FAKE_LOGS_STDOUT"
     fi

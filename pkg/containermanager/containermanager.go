@@ -92,6 +92,9 @@ type InspectResult struct {
 	ContainerPath   string
 	UnshareGroups   bool
 
+	// StartedAt is when the container last started (RFC 3339)
+	StartedAt string
+
 	// ContainerImage is the image name used to create the container
 	ContainerImage string
 	// Mounts are the bind mounts applied to the container
@@ -475,4 +478,34 @@ func BuildCommandArgs(customCommand []string, user string, noTTY bool, unshareGr
 
 func TimestampNow() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
+}
+
+// StartedSince converts an inspect StartedAt value into a logs --since
+// timestamp, or returns "" when it cannot be parsed.
+func StartedSince(startedAt string) string {
+	started, err := time.Parse(time.RFC3339Nano, startedAt)
+	if err != nil {
+		return ""
+	}
+	return started.UTC().Format(time.RFC3339Nano)
+}
+
+// SetupInProgress reports whether the logs of a running container, read from
+// when it started, show distrobox-init still setting it up: a "distrobox:"
+// step and no "container_setup_done" yet. The engine reports "running" as
+// soon as distrobox-init starts, so a second enter in that window must wait.
+// Logs without any distrobox line (lost, rotated or not printed yet) return
+// false, so entering never blocks on logs it cannot see.
+func SetupInProgress(logs string) bool {
+	inProgress := false
+	for line := range strings.SplitSeq(logs, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "container_setup_done"):
+			return false
+		case strings.HasPrefix(line, "distrobox:"):
+			inProgress = true
+		}
+	}
+	return inProgress
 }

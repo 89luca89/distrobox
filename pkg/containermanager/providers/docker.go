@@ -83,7 +83,8 @@ type runOptions struct {
 type inspectOutput struct {
 	ID    string `json:"Id"`
 	State struct {
-		Status string `json:"Status"`
+		Status    string `json:"Status"`
+		StartedAt string `json:"StartedAt"`
 	} `json:"State"`
 	Config struct {
 		Image  string            `json:"Image"`
@@ -603,6 +604,8 @@ func (d *Docker) Enter(
 		}
 
 		progress.Finalize("Container Setup Complete!")
+	} else if err := d.waitForRunningSetup(ctx, options.ContainerName, inspectResult.StartedAt, progress, printer); err != nil {
+		return err
 	}
 
 	if _, err := d.run(ctx, append(command, commandArgs...), runOptions{Interactive: true}); err != nil {
@@ -734,6 +737,7 @@ func (d *Docker) InspectContainer(ctx context.Context, containerName string) (*c
 	inspect := inspects[0]
 	config.ContainerID = inspect.ID
 	config.ContainerStatus = inspect.State.Status
+	config.StartedAt = inspect.State.StartedAt
 	// Podman inspect exposes the image name as top-level ImageName; Docker
 	// inspect does not (it only carries it in Config.Image), so fall back.
 	config.ContainerImage = inspect.ImageName
@@ -942,6 +946,33 @@ func (d *Docker) startContainer(ctx context.Context, containerName string, progr
 		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
+	return nil
+}
+
+// waitForRunningSetup waits for the setup of a container that is already
+// running but may still be being set up, e.g. by a concurrent enter.
+func (d *Docker) waitForRunningSetup(
+	ctx context.Context,
+	containerName string,
+	startedAt string,
+	progress *ui.Progress,
+	printer *ui.Printer,
+) error {
+	since := containermanager.StartedSince(startedAt)
+	if since == "" {
+		return nil
+	}
+
+	logs, err := d.run(ctx, []string{"logs", "--since", since, containerName}, runOptions{})
+	if err != nil || !containermanager.SetupInProgress(logs) {
+		return nil //nolint:nilerr // unreadable logs must not block entering a running container
+	}
+
+	if err := d.waitForSetup(ctx, containerName, since, progress, printer); err != nil {
+		return err
+	}
+
+	progress.Finalize("Container Setup Complete!")
 	return nil
 }
 

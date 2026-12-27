@@ -144,3 +144,18 @@ func TestIsTTY_DevNullNotATerminal(t *testing.T) {
 	assert.False(t, containermanager.IsTTY(),
 		"stdin/stdout pointing at /dev/null must not be considered a tty")
 }
+
+func TestStartedSince(t *testing.T) {
+	assert.Equal(t, "2026-12-27T04:30:00.123456789Z",
+		containermanager.StartedSince("2026-12-27T10:00:00.123456789+05:30"))
+	assert.Equal(t, "2026-12-27T04:30:00Z", containermanager.StartedSince("2026-12-27T04:30:00Z"))
+	assert.Empty(t, containermanager.StartedSince(""))
+	assert.Empty(t, containermanager.StartedSince("not a time"))
+}
+
+func TestSetupInProgress(t *testing.T) {
+	assert.True(t, containermanager.SetupInProgress("distrobox: Installing basic packages...\n+ set -x\n"))
+	assert.False(t, containermanager.SetupInProgress("distrobox: Setting up sudo...\ncontainer_setup_done\n"))
+	assert.False(t, containermanager.SetupInProgress(""))
+	assert.False(t, containermanager.SetupInProgress("some systemd output\n"))
+}
