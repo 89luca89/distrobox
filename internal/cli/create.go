@@ -191,6 +191,8 @@ may require additional packages depending on the container image: https://github
 				Usage:   "show compatibility information and exit",
 			},
 		},
+		// Values like "/a:/b:ro,z" or "--mount type=bind,source=/a" contain commas.
+		DisableSliceFlagSeparator: true,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			return createAction(ctx, cmd, cfg)
 		},
