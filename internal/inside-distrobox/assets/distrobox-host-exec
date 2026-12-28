@@ -233,7 +233,8 @@ spawn_on_host()
 	if [ "${host_spawn_status}" -eq 127 ] &&
 		[ ! -e /run/host/usr/share/dbus-1/services/org.freedesktop.Flatpak.service ]; then
 		printf >&2 "Error: could not run the command on the host.\n"
-		printf >&2 "If the command exists on the host, make sure Flatpak is installed there: the org.freedesktop.Flatpak D-Bus service is required.\n"
+		printf >&2 "If the command exists on the host, make sure Flatpak is installed there:\n"
+		printf >&2 "the org.freedesktop.Flatpak D-Bus service is required.\n"
 	fi
 
 	exit "${host_spawn_status}"
