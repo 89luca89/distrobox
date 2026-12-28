@@ -168,6 +168,9 @@ func sectionToItem(section *ini.Section, env *userenv.UserEnvironment) Item { //
 
 	for _, key := range section.Keys() {
 		vals := key.ValueWithShadows()
+		if len(vals) == 0 {
+			continue // An empty value, such as home="", means not set.
+		}
 		last := vals[len(vals)-1]
 
 		switch key.Name() {

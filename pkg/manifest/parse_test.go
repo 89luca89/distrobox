@@ -91,6 +91,30 @@ func TestParse_EmptyManifest(t *testing.T) {
 	assert.Empty(t, parsed)
 }
 
+func TestParse_EmptyValuesAreNotSet(t *testing.T) {
+	rawManifest := `
+[plain]
+image=ubuntu:24.04
+
+[empty]
+image=ubuntu:24.04
+home=""
+init_hooks=
+exported_bins_path=""
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.NoError(t, err)
+	require.Len(t, parsed, 2)
+
+	parsed[1].Name = parsed[0].Name
+	assert.Equal(t, parsed[0], parsed[1])
+}
+
 func TestParse_InvalidManifest(t *testing.T) {
 	rawManifest := `
 [distrodev
