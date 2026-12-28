@@ -20,21 +20,15 @@
 package providers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/89luca89/distrobox/internal/executable"
-	insidedistrobox "github.com/89luca89/distrobox/internal/inside-distrobox"
 	"github.com/89luca89/distrobox/internal/userenv"
 	"github.com/89luca89/distrobox/pkg/containermanager"
 	"github.com/89luca89/distrobox/pkg/ui"
@@ -96,31 +90,16 @@ type podmanContainer struct {
 }
 
 func (p *Podman) ListContainers(ctx context.Context) ([]containermanager.Container, error) {
-	args := []string{"ps", "-a", "--no-trunc", "--format", "json"}
-	out, err := p.run(ctx, args, runOptions{})
-	if err != nil {
-		return nil, err
-	}
-	return parsePodmanContainerList(out)
+	return engineListContainers(ctx, p, []string{"ps", "-a", "--no-trunc", "--format", "json"}, parsePodmanContainerList)
 }
 
 func (p *Podman) Create(
 	ctx context.Context,
 	opts containermanager.CreateOptions,
 ) error {
-	userEnv := userenv.LoadUserEnvironment(ctx)
-
-	scriptsDir, err := insidedistrobox.ProvisionScripts(opts.ScriptsDir)
+	userEnv, initPath, exportPath, hostexecPath, err := prepareCreate(ctx, opts)
 	if err != nil {
-		return fmt.Errorf("failed to provision scripts: %w", err)
-	}
-
-	// ensure custom home dir exists, if needed
-	if !opts.DryRun && opts.ContainerUserCustomHome != "" && !containermanager.PathExists(opts.ContainerUserCustomHome) {
-		//nolint:gosec // 0755 is the same as from distrobox v1, let's keep it for compatibility
-		if err := os.MkdirAll(opts.ContainerUserCustomHome, 0755); err != nil {
-			return fmt.Errorf("failed to create custom home directory: %w", err)
-		}
+		return err
 	}
 
 	cmd := p.makeCreateCommand(
@@ -145,9 +124,9 @@ func (p *Podman) Create(
 		opts.UnshareProcess,
 		opts.DryRun,
 		userEnv,
-		filepath.Join(scriptsDir, "distrobox-init"),
-		filepath.Join(scriptsDir, "distrobox-export"),
-		filepath.Join(scriptsDir, "distrobox-host-exec"),
+		initPath,
+		exportPath,
+		hostexecPath,
 	)
 
 	_, err = p.run(ctx, cmd, runOptions{DryRun: opts.DryRun})
@@ -491,62 +470,11 @@ func (p *Podman) makeCreateCommand(
 }
 
 func (p *Podman) Exists(ctx context.Context, containerName string) bool {
-	args := []string{"inspect", "--type", "container", containerName}
-	_, err := p.run(ctx, args, runOptions{})
-	return err == nil
+	return engineExists(ctx, p, containerName)
 }
 
 func (p *Podman) run(ctx context.Context, args []string, opts runOptions) (string, error) {
-	command := string(p.command)
-	if p.root {
-		args = append([]string{command}, args...)
-		command = p.sudoCommand
-	}
-
-	if opts.DryRun {
-		//nolint:forbidigo // Print command in dry-run mode
-		fmt.Println(command, strings.Join(args, " "))
-		return "", nil
-	}
-
-	cmdCtx := ctx
-	if opts.Interactive {
-		// Ctrl+C cancels ctx. Killing the engine then would end the whole session
-		// and leave the terminal in raw mode, so the engine handles it itself.
-		cmdCtx = context.WithoutCancel(ctx)
-	}
-	cmd := exec.CommandContext(cmdCtx, command, args...)
-
-	if opts.Interactive {
-		cmd.Stdout = os.Stdout
-		cmd.Stdin = os.Stdin
-		cmd.Stderr = os.Stderr
-
-		err := cmd.Run()
-		if err != nil {
-			return "", fmt.Errorf("error running the interactive command :%w", err)
-		}
-		return "", nil
-	}
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if opts.TailLogs {
-		cmd.Stdout = io.MultiWriter(&stdout, os.Stdout)
-		cmd.Stderr = io.MultiWriter(&stderr, os.Stderr)
-	}
-
-	err := cmd.Run()
-	if err != nil {
-		captured := strings.TrimSpace(stderr.String())
-		if captured != "" {
-			return "", fmt.Errorf("command execution failed: %s", captured)
-		}
-		return "", fmt.Errorf("command execution failed: %w", err)
-	}
-	return stdout.String(), nil
+	return runEngine(ctx, p.engineConfig(), args, opts)
 }
 
 func (p *Podman) Enter(
@@ -555,84 +483,15 @@ func (p *Podman) Enter(
 	progress *ui.Progress,
 	printer *ui.Printer,
 ) error {
-	userEnv := userenv.LoadUserEnvironment(ctx)
-	user := userEnv.User
-
-	command, config, err := p.generateEnterCommand(
-		ctx,
-		options.ContainerName,
-		options.AdditionalFlags,
-		options.NoTTY,
-		options.NoWorkDir,
-		options.CleanPath,
-		options.Verbose,
-		options.DryRun,
-	)
-	if err != nil {
-		return fmt.Errorf("err: %w", err)
-	}
-
-	commandArgs := containermanager.BuildCommandArgs(options.CustomCommand, user, options.NoTTY, config.UnshareGroups)
-
-	if options.DryRun {
-		command = append(command, commandArgs...)
-		//nolint:forbidigo // Print command in dry-run mode
-		fmt.Println(p.Name() + " " + strings.Join(command, "\n"))
-
-		return nil
-	}
-
-	inspectResult, err := p.InspectContainer(ctx, options.ContainerName)
-	if err != nil || inspectResult.ContainerStatus != containermanager.RunningStatus {
-		logTimestamp := containermanager.TimestampNow()
-
-		if err := p.startContainer(ctx, options.ContainerName, progress); err != nil {
-			return err
-		}
-
-		// Monitor logs for setup completion
-		if err := p.waitForSetup(ctx, options.ContainerName, logTimestamp, progress, printer); err != nil {
-			return err
-		}
-
-		progress.Finalize("Container Setup Complete!")
-	}
-
-	if _, err := p.run(ctx, append(command, commandArgs...), runOptions{Interactive: true}); err != nil {
-		return err
-	}
-
-	return nil
+	return enterContainer(ctx, p, options, progress, printer)
 }
 
 func (p *Podman) ImageExists(ctx context.Context, imageName string) bool {
-	args := []string{"inspect", "--type", "image", "--format", "json", imageName}
-	output, err := p.run(ctx, args, runOptions{})
-	if err != nil {
-		return false
-	}
-
-	var inspects []inspectOutput
-	if err := json.Unmarshal([]byte(output), &inspects); err != nil {
-		return false
-	}
-
-	if len(inspects) == 0 {
-		return false
-	}
-
-	return true
+	return engineImageExists(ctx, p, []string{"inspect", "--type", "image", "--format", "json", imageName})
 }
 
 func (p *Podman) PullImage(ctx context.Context, imageName string, platform string, dryRun bool) error {
-	var args []string
-	if platform != "" {
-		args = []string{"pull", "--platform", platform, imageName}
-	} else {
-		args = []string{"pull", imageName}
-	}
-	_, err := p.run(ctx, args, runOptions{DryRun: dryRun, TailLogs: true})
-	return err
+	return enginePullImage(ctx, p, imageName, platform, dryRun)
 }
 
 func (p *Podman) Remove(
@@ -640,37 +499,11 @@ func (p *Podman) Remove(
 	containerName string,
 	options containermanager.RmOptions,
 ) error {
-	args := []string{"rm"}
-	if options.Force {
-		args = append(args, "--force")
-	}
-
-	args = append(args, []string{"--volumes", containerName}...)
-
-	_, err := p.run(ctx, args, runOptions{})
-	if err != nil {
-		return fmt.Errorf("error removing the container: %w", err)
-	}
-
-	if options.RemoveHome {
-		err = os.RemoveAll(options.ContainerHome)
-		if err != nil {
-			return fmt.Errorf("error removing home directory %s: %w", options.ContainerHome, err)
-		}
-	}
-
-	return nil
+	return engineRemove(ctx, p, containerName, options)
 }
 
 func (p *Podman) Stop(ctx context.Context, containerNames []string) error {
-	args := []string{"stop"}
-	args = append(args, containerNames...)
-
-	_, err := p.run(ctx, args, runOptions{})
-	if err != nil {
-		return fmt.Errorf("error stopping containers: %w", err)
-	}
-	return nil
+	return engineStop(ctx, p, containerNames)
 }
 
 func parsePodmanContainerList(output string) ([]containermanager.Container, error) {
@@ -797,8 +630,7 @@ func isMountReadOnly(ctx context.Context, path string) bool {
 }
 
 func (p *Podman) Commit(ctx context.Context, containerID string, tag string) error {
-	_, err := p.run(ctx, []string{"container", "commit", containerID, tag}, runOptions{})
-	return err
+	return engineCommit(ctx, p, containerID, tag)
 }
 
 // NeedsMigration reports whether the named container was created with a
@@ -806,284 +638,19 @@ func (p *Podman) Commit(ctx context.Context, containerID string, tag string) err
 // container with no distrobox.version label (or with an unparsable one)
 // is treated as schema version 0, so it always needs migration.
 func (p *Podman) NeedsMigration(ctx context.Context, containerName string) (bool, error) {
-	inspect, err := p.InspectContainer(ctx, containerName)
-	if err != nil {
-		return false, fmt.Errorf("failed to inspect container %s: %w", containerName, err)
-	}
-	return containermanager.NeedsMigrationFromLabels(inspect.Labels), nil
+	return engineNeedsMigration(ctx, p, containerName)
 }
 
 func (p *Podman) InspectContainer(ctx context.Context, containerName string) (*containermanager.InspectResult, error) {
-	config := containermanager.InspectResult{}
-	args := []string{"inspect", "--type", "container", "--format", "json", containerName}
-	output, err := p.run(ctx, args, runOptions{})
-	if err != nil {
-		return nil, err
-	}
-
-	var inspects []inspectOutput
-	if err := json.Unmarshal([]byte(output), &inspects); err != nil {
-		return nil, fmt.Errorf("error unmarshaling json into containerInspect: %w", err)
-	}
-
-	if len(inspects) == 0 {
-		return nil, errors.New("container not found")
-	}
-
-	inspect := inspects[0]
-	config.ContainerID = inspect.ID
-	config.ContainerStatus = inspect.State.Status
-	// Podman inspect exposes the image name as top-level ImageName; Docker
-	// inspect does not (it only carries it in Config.Image), so fall back.
-	config.ContainerImage = inspect.ImageName
-	if config.ContainerImage == "" {
-		config.ContainerImage = inspect.Config.Image
-	}
-	config.NetworkMode = inspect.HostConfig.NetworkMode
-	config.IpcMode = inspect.HostConfig.IpcMode
-	config.PidMode = inspect.HostConfig.PidMode
-	config.Env = inspect.Config.Env
-
-	// Podman exposes the distrobox-init arguments as top-level Args.
-	// Docker exposes them as Config.Cmd. Prefer top-level Args if present,
-	// else fall back to Config.Cmd (for docker compatibility).
-	if len(inspect.Args) > 0 {
-		config.Cmd = inspect.Args
-	} else {
-		config.Cmd = inspect.Config.Cmd
-	}
-
-	// Populate mount info
-	config.Mounts = make([]containermanager.MountInfo, 0, len(inspect.Mounts))
-	for _, m := range inspect.Mounts {
-		// Podman lists mount options in Options; Docker carries them in Mode.
-		mountOptions := strings.Join(m.Options, ",")
-		if mountOptions == "" {
-			mountOptions = m.Mode
-		}
-		config.Mounts = append(config.Mounts, containermanager.MountInfo{
-			Source:      m.Source,
-			Destination: m.Destination,
-			Options:     mountOptions,
-		})
-	}
-
-	// Check for unshare_groups label
-	if v, ok := inspect.Config.Labels["distrobox.unshare_groups"]; ok && v == "1" {
-		config.UnshareGroups = true
-	}
-
-	// Expose the full label set so callers (e.g. migrate) can read
-	// distrobox.version and other distrobox-managed labels.
-	config.Labels = inspect.Config.Labels
-
-	// Extract HOME and PATH from container env
-	for _, env := range inspect.Config.Env {
-		if strings.HasPrefix(env, "HOME=") {
-			config.ContainerHome = strings.TrimPrefix(env, "HOME=")
-		} else if strings.HasPrefix(env, "PATH=") {
-			config.ContainerPath = strings.TrimPrefix(env, "PATH=")
-		}
-	}
-
-	return &config, nil
-}
-
-func (p *Podman) generateEnterCommand(
-	ctx context.Context,
-	containerName string,
-	additionalFlags string,
-	noTTY bool,
-	noWorkDir bool,
-	cleanPath bool,
-	verbose bool,
-	dryRun bool,
-) ([]string, *containermanager.InspectResult, error) {
-	cmd := []string{}
-
-	if verbose {
-		cmd = append(cmd, "--log-level", "debug")
-	}
-
-	cmd = append(cmd, "exec")
-	cmd = append(cmd, "--interactive")
-	cmd = append(cmd, "--detach-keys=")
-
-	containerConfig, err := p.InspectContainer(ctx, containerName)
-	if err != nil {
-		if !dryRun {
-			return nil, nil, err
-		}
-		// Dry-run without a live container: build the command from host state,
-		// matching the shell (distrobox-enter:578-588).
-		containerConfig = &containermanager.InspectResult{
-			ContainerHome: userenv.LoadUserEnvironment(ctx).Home,
-		}
-	}
-	// User selection
-	if containerConfig.UnshareGroups {
-		cmd = append(cmd, "--user=root")
-	} else {
-		userEnv := userenv.LoadUserEnvironment(ctx)
-		username := userEnv.User
-		cmd = append(cmd, fmt.Sprintf("--user=%s", username))
-	}
-
-	// TTY allocation — auto-detect headless mode like the shell version:
-	// if stdin or stdout is not a terminal, skip --tty.
-	if !noTTY && containermanager.IsTTY() {
-		cmd = append(cmd, "--tty")
-	}
-
-	// Working directory
-	workdir, err := containermanager.GetWorkDir(containerConfig.ContainerHome, noWorkDir)
-	if err != nil {
-		return nil, nil, fmt.Errorf("error getting the workdir: %w", err)
-	}
-
-	cmd = append(cmd, fmt.Sprintf("--workdir=%s", workdir))
-	cmd = append(cmd, fmt.Sprintf("--env=PWD=%s", workdir))
-
-	executablePath, err := executable.Path()
-	if err != nil {
-		return nil, nil, fmt.Errorf("error getting the executable path: %w", err)
-	}
-
-	// Environment variables
-	cmd = append(cmd, fmt.Sprintf("--env=CONTAINER_ID=%s", containerName))
-	cmd = append(cmd, fmt.Sprintf("--env=DISTROBOX_PATH=%s", executablePath))
-
-	for _, env := range containermanager.FilterEnvVars() {
-		cmd = append(cmd, fmt.Sprintf("--env=%s", env))
-	}
-	// PATH handling
-	containerPaths := containermanager.BuildContainerPath(cleanPath, os.Getenv("PATH"), containerConfig.ContainerPath)
-	cmd = append(cmd, fmt.Sprintf("--env=PATH=%s", containerPaths))
-
-	// XDG_DATA_DIRS
-	xdgDataDirs := containermanager.BuildXDGPaths("XDG_DATA_DIRS", []string{"/usr/local/share", "/usr/share"})
-	cmd = append(cmd, fmt.Sprintf("--env=XDG_DATA_DIRS=%s", xdgDataDirs))
-
-	// XDG_CONFIG_DIRS
-	xdgConfigDirs := containermanager.BuildXDGPaths("XDG_CONFIG_DIRS", []string{"/etc/xdg"})
-	cmd = append(cmd, fmt.Sprintf("--env=XDG_CONFIG_DIRS=%s", xdgConfigDirs))
-
-	// XDG home directories
-	cmd = append(cmd, fmt.Sprintf("--env=XDG_CACHE_HOME=%s/.cache", containerConfig.ContainerHome))
-	cmd = append(cmd, fmt.Sprintf("--env=XDG_CONFIG_HOME=%s/.config", containerConfig.ContainerHome))
-	cmd = append(cmd, fmt.Sprintf("--env=XDG_DATA_HOME=%s/.local/share", containerConfig.ContainerHome))
-	cmd = append(cmd, fmt.Sprintf("--env=XDG_STATE_HOME=%s/.local/state", containerConfig.ContainerHome))
-
-	// Additional flags
-	if len(additionalFlags) > 0 {
-		cmd = append(cmd, strings.Fields(additionalFlags)...)
-	}
-
-	// Container name
-	cmd = append(cmd, containerName)
-
-	return cmd, containerConfig, nil
-}
-
-func (p *Podman) startContainer(ctx context.Context, containerName string, progress *ui.Progress) error {
-	// Start the container
-	_, err := p.run(ctx, []string{"start", containerName}, runOptions{Interactive: true})
-	if err != nil {
-		return fmt.Errorf("failed to start container: %w", err)
-	}
-
-	// Check if container is running after start
-	inspectResult, err := p.InspectContainer(ctx, containerName)
-	if err != nil || inspectResult.ContainerStatus != containermanager.RunningStatus {
-		logs, err := p.run(ctx, []string{"logs", containerName}, runOptions{})
-		if err != nil {
-			return fmt.Errorf("could not inspect container logs: %w", err)
-		}
-		return fmt.Errorf("could not start entrypoint.\n%s", logs)
-	}
-
-	progress.Next("Starting container...")
-
-	userEnv := userenv.LoadUserEnvironment(ctx)
-
-	cacheDir := os.Getenv("XDG_CACHE_HOME")
-	if cacheDir == "" {
-		cacheDir = filepath.Join(userEnv.Home, ".cache")
-	}
-	cacheDir = filepath.Join(cacheDir, "distrobox")
-
-	// Create cache directory
-	if err := os.MkdirAll(cacheDir, 0755); err != nil { //nolint:gosec // we need this writable by everybody
-		return fmt.Errorf("failed to create cache directory: %w", err)
-	}
-
-	return nil
-}
-
-func (p *Podman) waitForSetup(
-	ctx context.Context,
-	containerName string,
-	since string,
-	progress *ui.Progress,
-	printer *ui.Printer,
-) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("podman: %w", err)
-		}
-
-		// Check container is still running
-		inspectResult, err := p.InspectContainer(ctx, containerName)
-		if err != nil {
-			printer.PrintError("\nContainer Setup Failure!")
-			return fmt.Errorf("container stopped during setup: %w", err)
-		}
-		if inspectResult.ContainerStatus != containermanager.RunningStatus {
-			printer.PrintError("\nContainer Setup Failure!")
-			return fmt.Errorf(
-				"container stopped during setup: status=%s",
-				inspectResult.ContainerStatus,
-			)
-		}
-
-		// Get logs
-		nextSince := containermanager.TimestampNow()
-		output, err := p.run(ctx, []string{"logs", "--since", since, containerName}, runOptions{})
-		if err != nil {
-			time.Sleep(logsRetryInterval)
-			continue
-		}
-		since = nextSince
-
-		lines := strings.Split(output, "\n")
-		for _, line := range lines {
-			line = strings.TrimSpace(line)
-
-			switch {
-			case strings.HasPrefix(line, "+"):
-				// Ignore logging commands
-				continue
-
-			case strings.HasPrefix(line, "Error:"):
-				progress.Fail()
-				printer.PrintError(line)
-				return fmt.Errorf("container setup error: %s", line)
-
-			case strings.HasPrefix(line, "Warning:"):
-				printer.PrintWarning(line)
-
-			case strings.HasPrefix(line, "distrobox:"):
-				parts := strings.SplitN(line, " ", 2)
-				if len(parts) > 1 {
-					progress.Done()
-					progress.Next("%s", parts[1])
-				}
-
-			case strings.HasPrefix(line, "container_setup_done"):
-				return nil
+	return inspectContainer(
+		ctx,
+		p,
+		[]string{"inspect", "--type", "container", "--format", "json", containerName},
+		func(inspect inspectOutput) []string {
+			if len(inspect.Args) > 0 {
+				return inspect.Args
 			}
-		}
-
-		time.Sleep(setupPollInterval)
-	}
+			return inspect.Config.Cmd
+		},
+	)
 }
