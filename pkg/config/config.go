@@ -53,6 +53,7 @@ type Values struct {
 	SkipWorkDir         bool
 	UsernsNoLimit       bool
 	RmCustomHome        bool
+	SyncGTKButtonLayout bool
 
 	// ScriptsDir is the directory path where the helper scripts
 	// (distrobox-init, distrobox-export, distrobox-host-exec) are stored.
@@ -76,6 +77,7 @@ func defaultsMap() map[string]string {
 		"container_skip_workdir":   "false",
 		"userns_nolimit":           "false",
 		"rm_home":                  "false",
+		"sync_gtk_button_layout":   "false",
 	}
 }
 
@@ -124,6 +126,7 @@ func toStruct(configMap map[string]string) *Values {
 		SkipWorkDir:           toBool(configMap["container_skip_workdir"]),
 		UsernsNoLimit:         toBool(configMap["userns_nolimit"]),
 		RmCustomHome:          toBool(configMap["rm_home"]),
+		SyncGTKButtonLayout:   toBool(configMap["sync_gtk_button_layout"]),
 		ScriptsDir:            resolveScriptsDir(),
 	}
 }

@@ -179,6 +179,12 @@ func (c *CreateCommand) Execute(ctx context.Context, opts CreateOptions) (*Creat
 
 	c.progress.Done()
 
+	if c.cfg.SyncGTKButtonLayout && !opts.DryRun && containerUserCustomHome != "" {
+		if err := syncGTKButtonLayout(ctx, containerUserCustomHome); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: could not sync GTK button layout: %v\n", err)
+		}
+	}
+
 	if opts.GenerateEntry && !opts.DryRun && !opts.Rootful {
 		err := c.generateEntryCmd.Execute(
 			ctx,
