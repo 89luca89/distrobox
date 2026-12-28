@@ -779,7 +779,7 @@ func TestPodmanEnterPropagatesExecError(t *testing.T) {
 	// The command's exit status is kept so that distrobox can exit with it.
 	var exitErr *containermanager.ExitError
 	require.ErrorAs(t, err, &exitErr)
-	assert.Equal(t, 7, exitErr.Code)
+	assert.Equal(t, 7, exitErr.Code())
 }
 
 func installFakePodmanRuntime(t *testing.T) {

@@ -20,7 +20,6 @@
 package containermanager_test
 
 import (
-	"errors"
 	"fmt"
 	"os/exec"
 	"testing"
@@ -31,39 +30,38 @@ import (
 	"github.com/89luca89/distrobox/pkg/containermanager"
 )
 
-func TestNewExitErrorKeepsStatus(t *testing.T) {
-	runErr := exec.CommandContext(t.Context(), "sh", "-c", "exit 42").Run()
-	require.Error(t, runErr)
+// runExitError runs script with sh and returns the *exec.ExitError it fails with.
+func runExitError(t *testing.T, script string) *exec.ExitError {
+	t.Helper()
 
-	err := fmt.Errorf("failed to enter the container: %w", containermanager.NewExitError(runErr))
+	var execErr *exec.ExitError
+	require.ErrorAs(t, exec.CommandContext(t.Context(), "sh", "-c", script).Run(), &execErr)
+
+	return execErr
+}
+
+func TestExitErrorCode(t *testing.T) {
+	exitErr := &containermanager.ExitError{Err: runExitError(t, "exit 42")}
+
+	assert.Equal(t, 42, exitErr.Code())
+	assert.EqualError(t, exitErr, "exit status 42")
+}
+
+func TestExitErrorCodeSignal(t *testing.T) {
+	exitErr := &containermanager.ExitError{Err: runExitError(t, "kill -TERM $$")}
+
+	// Same convention as a shell for a child killed by a signal.
+	assert.Equal(t, 128+15, exitErr.Code())
+}
+
+func TestExitErrorUnwrap(t *testing.T) {
+	execErr := runExitError(t, "exit 3")
+	err := fmt.Errorf("failed to enter the container: %w", &containermanager.ExitError{Err: execErr})
 
 	var exitErr *containermanager.ExitError
 	require.ErrorAs(t, err, &exitErr)
-	assert.Equal(t, 42, exitErr.Code)
+	assert.Equal(t, 3, exitErr.Code())
 
-	// The original error stays reachable.
-	var execErr *exec.ExitError
-	require.ErrorAs(t, err, &execErr)
-	assert.ErrorContains(t, err, "exit status 42")
-}
-
-func TestNewExitErrorSignal(t *testing.T) {
-	runErr := exec.CommandContext(t.Context(), "sh", "-c", "kill -TERM $$").Run()
-	require.Error(t, runErr)
-
-	var exitErr *containermanager.ExitError
-	require.ErrorAs(t, containermanager.NewExitError(runErr), &exitErr)
-	assert.Equal(t, 128+15, exitErr.Code)
-}
-
-func TestNewExitErrorOtherErrors(t *testing.T) {
-	notFound := exec.CommandContext(t.Context(), "distrobox-no-such-command").Run()
-	require.Error(t, notFound)
-
-	var exitErr *containermanager.ExitError
-	assert.NotErrorAs(t, containermanager.NewExitError(notFound), &exitErr)
-
-	plain := errors.New("plain")
-	require.ErrorIs(t, containermanager.NewExitError(plain), plain)
-	assert.NotErrorAs(t, containermanager.NewExitError(plain), &exitErr)
+	// The *exec.ExitError stays reachable.
+	assert.ErrorIs(t, err, execErr)
 }

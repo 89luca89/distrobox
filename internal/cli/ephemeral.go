@@ -134,9 +134,6 @@ func ephemeralAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) 
 
 	err := ephemeralCmd.Execute(ctx, opts)
 	if err != nil {
-		if exit := commandExitStatus(err); exit != nil {
-			return exit
-		}
 		return fmt.Errorf("ephemeral command failed: %w", err)
 	}
 

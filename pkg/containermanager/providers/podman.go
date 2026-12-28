@@ -598,11 +598,20 @@ func (p *Podman) Enter(
 		progress.Finalize("Container Setup Complete!")
 	}
 
-	if _, err := p.run(ctx, append(command, commandArgs...), runOptions{Interactive: true}); err != nil {
-		return fmt.Errorf("failed to run the command in the container: %w", containermanager.NewExitError(err))
+	_, err = p.run(ctx, append(command, commandArgs...), runOptions{Interactive: true})
+	if err == nil {
+		return nil
 	}
 
-	return nil
+	// podman exec exited with the status of the command it ran (or with its
+	// own 125/126/127). Keep that status, so that enter and ephemeral can
+	// exit with it.
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return &containermanager.ExitError{Err: exitErr}
+	}
+
+	return err
 }
 
 func (p *Podman) ImageExists(ctx context.Context, imageName string) bool {

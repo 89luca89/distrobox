@@ -20,36 +20,26 @@
 package containermanager
 
 import (
-	"errors"
 	"os/exec"
 	"syscall"
 )
 
-// ExitError reports the exit status of the command that `distrobox enter`
-// ran inside the container. The shell implementation exec'ed the container
-// manager, so the caller saw that status unchanged; enter and ephemeral exit
-// with Code instead of turning it into a generic failure.
+// ExitError is returned by Enter when the command it ran in the container
+// exited with a non-zero status. The shell implementation exec'ed the
+// container manager, so the caller saw that status unchanged; enter and
+// ephemeral exit with Code to keep doing so.
 type ExitError struct {
-	Code int
-	Err  error
+	Err *exec.ExitError
 }
 
-// NewExitError wraps the error returned by the container manager's `exec`
-// in an ExitError when the container manager exited with a status. Other
-// errors (it could not be started at all, ...) are returned unchanged.
-func NewExitError(err error) error {
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
-		return err
+// Code returns the status the container manager's exec exited with, or
+// 128+N if it was killed by signal N, as a shell reports it.
+func (e *ExitError) Code() int {
+	if status, ok := e.Err.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal())
 	}
 
-	code := exitErr.ExitCode()
-	if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		// Same convention as a shell for a child killed by a signal.
-		code = 128 + int(status.Signal())
-	}
-
-	return &ExitError{Code: code, Err: err}
+	return e.Err.ExitCode()
 }
 
 func (e *ExitError) Error() string {

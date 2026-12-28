@@ -157,6 +157,7 @@ func subcommands(cfg *config.Values) []*cli.Command {
 		withSudoGuard,
 		withRoot,
 		withContainerManager,
+		withCommandExitStatus,
 	)
 
 	assemble := cc.apply(
@@ -184,6 +185,7 @@ func subcommands(cfg *config.Values) []*cli.Command {
 		withSudoGuard,
 		withRoot,
 		withContainerManager,
+		withCommandExitStatus,
 	)
 
 	upgrade := cc.apply(
@@ -352,6 +354,25 @@ func withContainerManager(cfg *config.Values, cmd *cli.Command) *cli.Command {
 			return nil, err
 		}
 		return context.WithValue(ctx, containerManagerKey, cm), nil
+	}
+	return cmd
+}
+
+// withCommandExitStatus makes the command exit with the status of the
+// command it ran in the container, and print nothing more, as distrobox-enter
+// did by exec'ing the container manager. Any other error is returned as is.
+func withCommandExitStatus(_ *config.Values, cmd *cli.Command) *cli.Command {
+	action := cmd.Action
+	cmd.Action = func(ctx context.Context, c *cli.Command) error {
+		err := action(ctx, c)
+
+		var exitErr *containermanager.ExitError
+		if errors.As(err, &exitErr) {
+			// An empty message: urfave/cli exits with the status and prints nothing.
+			return cli.Exit("", exitErr.Code())
+		}
+
+		return err
 	}
 	return cmd
 }
