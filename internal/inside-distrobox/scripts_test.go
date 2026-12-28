@@ -198,3 +198,48 @@ func isDirWritable(dir string) bool {
 	defer probe.Close()
 	return true
 }
+
+// TestHostExecReportsMissingFlatpak checks that a silent host-spawn failure is
+// explained when the host has no org.freedesktop.Flatpak D-Bus service.
+func TestHostExecReportsMissingFlatpak(t *testing.T) {
+	const service = "/run/host/usr/share/dbus-1/services/org.freedesktop.Flatpak.service"
+	if _, err := os.Stat(service); err == nil {
+		t.Skip("the host has Flatpak installed")
+	}
+
+	dir := t.TempDir()
+	_, err := insidedistrobox.ProvisionScripts(dir)
+	require.NoError(t, err)
+
+	fakeHostSpawn := `#!/bin/sh
+[ "$1" = "--version" ] && echo v99.0.0 && exit 0
+exit "${FAKE_STATUS}"
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "host-spawn"), []byte(fakeHostSpawn), 0755))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("container", "1")
+
+	for _, tc := range []struct {
+		status   string
+		code     int
+		reported bool
+	}{
+		{status: "127", code: 127, reported: true},
+		{status: "3", code: 3, reported: false},
+		{status: "0", code: 0, reported: false},
+	} {
+		t.Run("exit "+tc.status, func(t *testing.T) {
+			t.Setenv("FAKE_STATUS", tc.status)
+
+			cmd := exec.Command("sh", filepath.Join(dir, "distrobox-host-exec"), "true")
+			out, _ := cmd.CombinedOutput()
+
+			assert.Equal(t, tc.code, cmd.ProcessState.ExitCode())
+			if tc.reported {
+				assert.Contains(t, string(out), "org.freedesktop.Flatpak")
+			} else {
+				assert.Empty(t, string(out))
+			}
+		})
+	}
+}
