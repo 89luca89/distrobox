@@ -1,4 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is part of the distrobox project:
+//    https://github.com/89luca89/distrobox
+//
+// Copyright (C) 2021 distrobox contributors
+//
+// distrobox is free software; you can redistribute it and/or modify it
+// under the terms of the GNU General Public License version 3
+// as published by the Free Software Foundation.
+//
+// distrobox is distributed in the hope that it will be useful, but
+// WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with distrobox; if not, see <http://www.gnu.org/licenses/>.
 
 package commands
 
@@ -14,7 +31,7 @@ import (
 	"time"
 )
 
-var gtkPortalLayout = regexp.MustCompile("^\\(<{1,2}'([a-z,]*:[a-z,]*)'>{1,2},\\)$")
+var gtkPortalLayout = regexp.MustCompile(`^\(<{1,2}'([a-z,]*:[a-z,]*)'>{1,2},\)$`)
 
 func syncGTKButtonLayout(ctx context.Context, containerHome string) error {
 	if os.Geteuid() == 0 || (os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "") {
@@ -23,11 +40,11 @@ func syncGTKButtonLayout(ctx context.Context, containerHome string) error {
 
 	home, err := filepath.Abs(containerHome)
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve absolute path to the container home: %w", err)
 	}
 	home, err = filepath.EvalSymlinks(home)
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve symlinks in the container home: %w", err)
 	}
 	configHome, ok := freshGTKConfigHome(home)
 	if !ok {
