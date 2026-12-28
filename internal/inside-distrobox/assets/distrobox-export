@@ -293,6 +293,10 @@ if [ "${is_sudo}" -ne 0 ]; then
 	fi
 fi
 
+escaped_distrobox_path="$(printf '%s' "${DISTROBOX_PATH:-distrobox}" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+distrobox_enter_pattern="^Exec=(.*[/[:space:]\"])?(distrobox-enter\"?|(distrobox|${escaped_distrobox_path})\"?[[:space:]]+enter)"
+exported_launcher_pattern="${distrobox_enter_pattern}[[:space:]]+.*[[:space:]]--[[:space:]]+[^[:space:]]"
+
 # Prefix to add to an existing command to work through the container
 container_command_prefix="${DISTROBOX_PATH:-"distrobox"} enter${rootful:+ ${rootful}} -n ${container_name}${enter_flags:+ ${enter_flags}} --${sudo_prefix:+ ${sudo_prefix}} "
 
@@ -474,7 +478,7 @@ export_application()
 			# shellcheck disable=SC2086
 			find ${canon_dirs} -type f -print -o -type l -print | sed 's/./\\&/g' |
 				xargs -I{} grep -l -e "Exec=.*${exported_app}.*" -e "Name=.*${exported_app}.*" "{}" | sed 's/./\\&/g' |
-				xargs -I{} grep -L -e "Exec=.*${DISTROBOX_PATH:-"distrobox"}.*enter.*" "{}" | sed 's/./\\&/g' |
+				xargs -I{} grep -EL -e "${distrobox_enter_pattern}([[:space:]]|$)" "{}" | sed 's/./\\&/g' |
 				xargs -I{} printf "%s¤" "{}"
 		)
 	fi
@@ -640,7 +644,7 @@ list_exported_applications()
 	desktop_files=$(
 		# shellcheck disable=SC2086
 		find "/run/host${host_home}/.local/share/applications" -type f -print -o -type l -print 2> /dev/null | sed 's/./\\&/g' |
-			xargs -I{} grep -l -e "Exec=.*${DISTROBOX_PATH:-"distrobox"}.*enter.*" "{}" | sed 's/./\\&/g' |
+			xargs -I{} grep -El -e "${exported_launcher_pattern}" "{}" | sed 's/./\\&/g' |
 			xargs -I{} printf "%s¤" "{}"
 	)
 
