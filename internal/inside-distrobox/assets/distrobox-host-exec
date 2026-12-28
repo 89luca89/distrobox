@@ -223,7 +223,8 @@ DBUS_SESSION_BUS_ADDRESS="unix:path=${dbus_session_bus_path}"
 # Expected env variables:
 #   None
 # Outputs:
-#   print an error if the host does not seem to have Flatpak installed.
+#   print an error if Flatpak may be missing on the host. Its service file can
+#   also live outside /usr/share, so this is only a hint.
 spawn_on_host()
 {
 	host_spawn_status=0
@@ -232,7 +233,7 @@ spawn_on_host()
 	if [ "${host_spawn_status}" -eq 127 ] &&
 		[ ! -e /run/host/usr/share/dbus-1/services/org.freedesktop.Flatpak.service ]; then
 		printf >&2 "Error: could not run the command on the host.\n"
-		printf >&2 "The org.freedesktop.Flatpak D-Bus service was not found, make sure Flatpak is installed on the host.\n"
+		printf >&2 "If the command exists on the host, make sure Flatpak is installed there: the org.freedesktop.Flatpak D-Bus service is required.\n"
 	fi
 
 	exit "${host_spawn_status}"
