@@ -23,10 +23,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/89luca89/distrobox/internal/executable"
 	"github.com/89luca89/distrobox/pkg/commands"
 	"github.com/89luca89/distrobox/pkg/config"
 	"github.com/89luca89/distrobox/pkg/containermanager"
@@ -63,7 +63,7 @@ func newGenerateEntryCommand(cfg *config.Values) *cli.Command {
 
 func generateEntryAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) error {
 	// The current executable is used as distrobox path
-	distroboxPath, err := os.Executable()
+	distroboxPath, err := executable.Path()
 	if err != nil {
 		return fmt.Errorf("failed to get distrobox executable path: %w", err)
 	}
