@@ -10,8 +10,11 @@ distrobox assemble
 .SH DESCRIPTION
 \f[CR]distrobox assemble\f[R] takes care of creating or destroying
 containers in batches, based on a manifest file.
-The manifest file by default is \f[CR]./distrobox.ini\f[R], but can be
-specified using the \f[CR]\-\-file\f[R] flag.
+The manifest file by default is \f[CR]./distrobox.ini\f[R].
+If it does not exist,
+\f[CR]${XDG_CONFIG_HOME:\-$HOME/.config}/distrobox/distrobox.ini\f[R] is
+used instead.
+A different file can be specified using the \f[CR]\-\-file\f[R] flag.
 .SH SYNOPSIS
 \f[B]distrobox assemble\f[R]
 .IP
