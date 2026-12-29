@@ -69,10 +69,11 @@ type manifestSection struct {
 	values  []optionValues // Set once the includes are resolved
 }
 
-// optionValues holds the values of an option, without repetitions.
+// optionValues holds the values set for an option.
 type optionValues struct {
 	name string
-	all  []string
+	last string   // For single-value options
+	all  []string // For list options, without repeated values
 }
 
 // Parse reads and parses a manifest file from the given filepath or URL.
@@ -89,7 +90,7 @@ func Parse(ctx context.Context, filepath string) ([]Item, error) {
 		return nil, fmt.Errorf("failed to parse INI: %w", err)
 	}
 
-	if err := expandIncludes(&sections); err != nil {
+	if err := expandIncludes(sections); err != nil {
 		return nil, fmt.Errorf("failed to expand includes: %w", err)
 	}
 
@@ -103,12 +104,12 @@ func Parse(ctx context.Context, filepath string) ([]Item, error) {
 	return items, nil
 }
 
-// expandIncludes resolves include= directives by copying options from referenced sections.
-func expandIncludes(sections *[]*manifestSection) error {
+// expandIncludes resolves include= directives by adding the values of the referenced sections in their place.
+func expandIncludes(sections []*manifestSection) error {
 	processing := make(map[string]bool) // Currently in call stack (cycle detection)
 	processed := make(map[string]bool)  // Already fully resolved (skip duplicates)
 
-	for _, section := range *sections {
+	for _, section := range sections {
 		if err := resolveIncludes(sections, section, processing, processed); err != nil {
 			return err
 		}
@@ -117,7 +118,7 @@ func expandIncludes(sections *[]*manifestSection) error {
 	return nil
 }
 
-func resolveIncludes(sections *[]*manifestSection, section *manifestSection, processing, processed map[string]bool) error {
+func resolveIncludes(sections []*manifestSection, section *manifestSection, processing, processed map[string]bool) error {
 	name := section.name
 
 	if processed[name] {
@@ -130,24 +131,17 @@ func resolveIncludes(sections *[]*manifestSection, section *manifestSection, pro
 	processing[name] = true
 
 	for _, opt := range section.options {
+		if opt.value == "" {
+			continue // An empty value, such as home="", means not set.
+		}
 		if opt.name != "include" {
 			section.addValue(opt.name, opt.value)
-		}
-	}
-
-	for _, opt := range section.options {
-		if opt.name != "include" || opt.value == "" {
 			continue
 		}
 
-		if opt.value == defaultSection {
-			return fmt.Errorf("included section [%s] not found", opt.value)
-		}
-
-		src := findSection(*sections, opt.value)
+		src := findSection(sections, opt.value)
 		if src == nil {
-			src = &manifestSection{name: opt.value}
-			*sections = append(*sections, src)
+			return fmt.Errorf("included section [%s] not found", opt.value)
 		}
 
 		if err := resolveIncludes(sections, src, processing, processed); err != nil {
@@ -161,15 +155,22 @@ func resolveIncludes(sections *[]*manifestSection, section *manifestSection, pro
 	return nil
 }
 
-// addValue adds a value to an option, unless the option already has it.
+// addValue makes value the last one of an option, and adds it to the list of values if it is new.
 func (s *manifestSection) addValue(name, value string) {
+	if name == "volume" {
+		// `volume` is the reference shell key (distrobox-assemble:63,451);
+		// `volumes` is also accepted.
+		name = "volumes"
+	}
+
 	i := slices.IndexFunc(s.values, func(v optionValues) bool { return v.name == name })
 	if i == -1 {
 		i = len(s.values)
 		s.values = append(s.values, optionValues{name: name})
 	}
 
-	if value != "" && !slices.Contains(s.values[i].all, value) {
+	s.values[i].last = value
+	if !slices.Contains(s.values[i].all, value) {
 		s.values[i].all = append(s.values[i].all, value)
 	}
 }
@@ -180,6 +181,7 @@ func (s *manifestSection) addValuesFrom(src *manifestSection) {
 		for _, value := range opt.all {
 			s.addValue(opt.name, value)
 		}
+		s.addValue(opt.name, opt.last)
 	}
 }
 
@@ -191,11 +193,7 @@ func sectionToItem(section *manifestSection, env *userenv.UserEnvironment) Item 
 	item.ExportedBinsPath = env.Home + "/.local/bin"
 
 	for _, opt := range section.values {
-		vals := opt.all
-		if len(vals) == 0 {
-			continue // An empty value, such as home="", means not set.
-		}
-		last := vals[len(vals)-1]
+		last, vals := opt.last, opt.all
 
 		switch opt.name {
 		case "image":
@@ -255,10 +253,9 @@ func sectionToItem(section *manifestSection, env *userenv.UserEnvironment) Item 
 			item.InitHooks = append(item.InitHooks, vals...)
 		case "pre_init_hooks":
 			item.PreInitHooks = append(item.PreInitHooks, vals...)
-		case "volume", "volumes":
-			// `volume` is the reference shell key (distrobox-assemble:63,451);
-			// `volumes` is also accepted. Values are whitespace-split so a single
-			// `volume="/a:/b /c:/d"` yields separate mounts, matching the shell.
+		case "volumes":
+			// Values are whitespace-split so a single `volume="/a:/b /c:/d"`
+			// yields separate mounts, matching the shell.
 			for _, v := range vals {
 				item.Volumes = append(item.Volumes, strings.Fields(v)...)
 			}

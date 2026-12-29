@@ -163,8 +163,10 @@ declared multiple times to be compounded:
 
 The `include` option copies the attributes of a definition into another one. Recursive inclusions are allowed.
 It operates on the manifest file and the consequent `distrobox` containers have no relation of any kind.
-Please be aware that attributes in the including definition will not override nor shadow the ones in the included definition,
-they will simply duplicate.
+Each `include` line behaves as if it were replaced by the attributes of the included definition: single-value attributes
+take the last value declared, so the ones after the `include` line override the included ones, and the ones before it are overridden.
+An attribute that the included definition does not set, or sets to an empty value, is left as it was.
+List attributes, like `additional_packages` and `init_hooks`, are accumulated in the same order, without repeated values.
 
 For further explanation of each of the other options in the list, take a look at the [distrobox create usage](distrobox-create.md#synopsis),
 each option corresponds to one of the `create` flags.
