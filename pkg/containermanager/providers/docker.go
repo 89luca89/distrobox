@@ -78,7 +78,11 @@ type dockerContainer struct {
 type runOptions struct {
 	DryRun      bool
 	Interactive bool
-	TailLogs    bool
+	// DiscardStdout drops the engine's stdout in an Interactive run, like
+	// `> /dev/null` in the shell implementation. stdin and stderr are still
+	// the terminal's.
+	DiscardStdout bool
+	TailLogs      bool
 }
 
 type inspectOutput struct {
@@ -526,7 +530,11 @@ func (d *Docker) run(ctx context.Context, args []string, opts runOptions) (strin
 	cmd := exec.CommandContext(cmdCtx, command, args...)
 
 	if opts.Interactive {
-		cmd.Stdout = os.Stdout
+		// With DiscardStdout, Stdout stays nil, which os/exec connects to the
+		// null device.
+		if !opts.DiscardStdout {
+			cmd.Stdout = os.Stdout
+		}
 		cmd.Stdin = os.Stdin
 		cmd.Stderr = os.Stderr
 
@@ -912,10 +920,10 @@ func (d *Docker) generateEnterCommand(
 }
 
 func (d *Docker) startContainer(ctx context.Context, containerName string, progress *ui.Progress) error {
-	// Start the container. Capture the engine's output instead of passing it
-	// through: `docker start` prints the container name on stdout, which would
-	// end up in front of the output of the command run by enter.
-	_, err := d.run(ctx, []string{"start", containerName}, runOptions{})
+	// Start the container. `docker start` prints the container name on stdout,
+	// which would end up in front of the output of the command run by enter:
+	// drop stdout, as distrobox-enter did with `> /dev/null`.
+	_, err := d.run(ctx, []string{"start", containerName}, runOptions{Interactive: true, DiscardStdout: true})
 	if err != nil {
 		return fmt.Errorf("failed to start container: %w", err)
 	}

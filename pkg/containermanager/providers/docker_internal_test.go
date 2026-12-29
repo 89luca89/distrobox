@@ -20,9 +20,9 @@
 package providers
 
 import (
-	"bytes"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -554,7 +554,12 @@ func TestDockerEnterPropagatesStartError(t *testing.T) {
 	)
 
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "failed to start container")
+	require.ErrorContains(t, err, "failed to start container")
+
+	// start still runs interactively, so the engine's exit status is kept.
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	assert.Equal(t, 9, exitErr.ExitCode())
 }
 
 func TestDockerEnterPropagatesExecError(t *testing.T) {
@@ -674,40 +679,35 @@ func TestDockerInspectContainerNotFound(t *testing.T) {
 
 // The engine's `start` prints the container name on stdout; entering a
 // stopped container must not put it in front of the command's own output.
+// What `start` prints on stderr, such as a warning, stays visible.
 func TestDockerEnterKeepsStartOutputOffStdout(t *testing.T) {
 	installFakeDockerRuntime(t)
 	t.Setenv("FAKE_INSPECT_STDOUT", dockerFakeInspectJSON("exited"))
 	t.Setenv("FAKE_INSPECT_AFTER_START_STDOUT", dockerFakeInspectJSON("running"))
 	t.Setenv("FAKE_START_STDOUT", "box")
+	t.Setenv("FAKE_START_STDERR", "start warning")
 	t.Setenv("FAKE_LOGS_STDOUT", "container_setup_done")
 	t.Setenv("FAKE_EXEC_STDOUT", "command output")
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 
-	origStdout := os.Stdout
-	r, w, err := os.Pipe()
+	var err error
+	stdout, stderr := captureOutput(t, func() {
+		err = NewDocker(false, "sudo", false).Enter(
+			t.Context(),
+			containermanager.EnterOptions{
+				ContainerName: "box",
+				CustomCommand: []string{"true"},
+				NoTTY:         true,
+				NoWorkDir:     true,
+			},
+			ui.NewDevNullProgress(),
+			ui.NewPrinter(io.Discard, false),
+		)
+	})
+
 	require.NoError(t, err)
-	os.Stdout = w //nolint:reassign // capture what Enter writes to stdout
-
-	err = NewDocker(false, "sudo", false).Enter(
-		t.Context(),
-		containermanager.EnterOptions{
-			ContainerName: "box",
-			CustomCommand: []string{"true"},
-			NoTTY:         true,
-			NoWorkDir:     true,
-		},
-		ui.NewDevNullProgress(),
-		ui.NewPrinter(io.Discard, false),
-	)
-
-	w.Close()
-	os.Stdout = origStdout //nolint:reassign // restore original stdout
-
-	var buf bytes.Buffer
-	_, readErr := buf.ReadFrom(r)
-	require.NoError(t, readErr)
-	require.NoError(t, err)
-	assert.Equal(t, "command output\n", buf.String())
+	assert.Equal(t, "command output\n", stdout)
+	assert.Equal(t, "start warning", stderr)
 }
 
 func installFakeDockerRuntime(t *testing.T) {

@@ -518,7 +518,11 @@ func (p *Podman) run(ctx context.Context, args []string, opts runOptions) (strin
 	cmd := exec.CommandContext(cmdCtx, command, args...)
 
 	if opts.Interactive {
-		cmd.Stdout = os.Stdout
+		// With DiscardStdout, Stdout stays nil, which os/exec connects to the
+		// null device.
+		if !opts.DiscardStdout {
+			cmd.Stdout = os.Stdout
+		}
 		cmd.Stdin = os.Stdin
 		cmd.Stderr = os.Stderr
 
@@ -986,10 +990,10 @@ func (p *Podman) generateEnterCommand(
 }
 
 func (p *Podman) startContainer(ctx context.Context, containerName string, progress *ui.Progress) error {
-	// Start the container. Capture the engine's output instead of passing it
-	// through: `podman start` prints the container name on stdout, which would
-	// end up in front of the output of the command run by enter.
-	_, err := p.run(ctx, []string{"start", containerName}, runOptions{})
+	// Start the container. `podman start` prints the container name on stdout,
+	// which would end up in front of the output of the command run by enter:
+	// drop stdout, as distrobox-enter did with `> /dev/null`.
+	_, err := p.run(ctx, []string{"start", containerName}, runOptions{Interactive: true, DiscardStdout: true})
 	if err != nil {
 		return fmt.Errorf("failed to start container: %w", err)
 	}
