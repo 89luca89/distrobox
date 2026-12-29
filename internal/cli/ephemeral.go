@@ -114,6 +114,7 @@ func ephemeralAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) 
 			AdditionalPackages:      cmd.StringSlice("additional-packages"),
 			Nopasswd:                cmd.Bool("absolutely-disable-root-password-i-am-really-positively-sure"),
 			ContainerUserCustomHome: cmd.String("home"),
+			ContainerHomePrefix:     cfg.ContainerHomePrefix,
 			Init:                    cmd.Bool("init"),
 			Nvidia:                  cmd.Bool("nvidia"),
 			ContainerInitHook:       cmd.String("init-hooks"),
