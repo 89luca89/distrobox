@@ -129,7 +129,7 @@ func (d *Docker) Create(
 	}
 
 	// ensure custom home dir exists, if needed
-	if opts.ContainerUserCustomHome != "" && !containermanager.PathExists(opts.ContainerUserCustomHome) {
+	if !opts.DryRun && opts.ContainerUserCustomHome != "" && !containermanager.PathExists(opts.ContainerUserCustomHome) {
 		//nolint:gosec // 0755 is the same as from distrobox v1, let's keep it for compatibility
 		if err := os.MkdirAll(opts.ContainerUserCustomHome, 0755); err != nil {
 			return fmt.Errorf("failed to create custom home directory: %w", err)
