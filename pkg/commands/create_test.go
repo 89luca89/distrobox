@@ -122,3 +122,13 @@ func TestCreateCommand_UnsharedHostnameWithGeneratedName(t *testing.T) {
 		assert.Equal(t, want, result.ContainerHostname)
 	}
 }
+
+func TestCreateCommand_UnsharedHostnameTooLongWithExplicitName(t *testing.T) {
+	cmd := newTestCreateCommand(&testutil.MockContainerManager{})
+	_, err := cmd.Execute(t.Context(), commands.CreateOptions{
+		ContainerName: strings.Repeat("a", 64),
+		UnshareNetNs:  true,
+		DryRun:        true,
+	})
+	require.ErrorIs(t, err, commands.ErrHostnameTooLong)
+}
