@@ -148,3 +148,32 @@ func TestEphemeralCommand_ContainerNameFromFlag(t *testing.T) {
 	assert.Equal(t, "my-ephemeral", opts.ContainerName)
 	assert.Equal(t, []string{"echo", "ciao"}, opts.CustomCommand)
 }
+
+type pullTrackingManager struct {
+	spyContainerManager
+	pulls int
+}
+
+func (m *pullTrackingManager) ImageExists(_ context.Context, _ string) bool { return true }
+func (m *pullTrackingManager) PullImage(_ context.Context, _, _ string, _ bool) error {
+	m.pulls++
+	return nil
+}
+
+func TestEphemeralCommand_PullFlag(t *testing.T) {
+	run := func(extra ...string) int {
+		manager := &pullTrackingManager{}
+		cmd := newEphemeralCommand(config.DefaultValues())
+		cmd.Before = func(ctx context.Context, _ *cli.Command) (context.Context, error) {
+			return context.WithValue(ctx, containerManagerKey, manager), nil
+		}
+		root := &cli.Command{Commands: []*cli.Command{cmd}}
+		args := append([]string{"distrobox", "ephemeral", "--image", "alpine"}, extra...)
+
+		require.NoError(t, root.Run(context.Background(), PrepareArgs(root, args)))
+		return manager.pulls
+	}
+
+	assert.Equal(t, 0, run())
+	assert.Equal(t, 1, run("--pull"))
+}
