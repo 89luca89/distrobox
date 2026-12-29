@@ -386,6 +386,10 @@ empty value, is left as it was.
 List attributes, like \f[CR]additional_packages\f[R] and
 \f[CR]init_hooks\f[R], are accumulated in the same order, without
 repeated values.
+Values are compared as a whole, not by the single packages or arguments
+in them: \f[CR]additional_packages=\[dq]git vim\[dq]\f[R] followed by
+\f[CR]additional_packages=\[dq]git\[dq]\f[R] still lists \f[CR]git\f[R]
+twice.
 .PP
 For further explanation of each of the other options in the list, take a
 look at the distrobox create usage, each option corresponds to one of

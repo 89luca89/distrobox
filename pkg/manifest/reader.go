@@ -134,27 +134,31 @@ func (r *lineReader) readQuoted(value, quote string) (string, error) {
 		return value[:end], nil
 	}
 
-	start := value
+	var sb strings.Builder
+	sb.WriteString(value)
 	for line := r.next(); line != ""; line = r.next() {
 		end := strings.LastIndex(line, quote)
 		// A quote followed by a backslash does not close the value.
 		if end != -1 && !strings.HasSuffix(strings.TrimSpace(line[end:]), `\`) {
-			return value + line[:end], nil
+			sb.WriteString(line[:end])
+			return sb.String(), nil
 		}
-		value += line
+		sb.WriteString(line)
 	}
 
-	return "", fmt.Errorf("missing closing quote: %s%s", quote, start)
+	return "", fmt.Errorf("missing closing quote: %s%s", quote, value)
 }
 
 // readContinuation appends the following lines to a value, for as long as they end with a backslash.
 func (r *lineReader) readContinuation(value string) string {
+	var sb strings.Builder
+	sb.WriteString(value)
 	for {
 		line := strings.TrimSpace(r.next())
 		start, ok := strings.CutSuffix(line, `\`)
-		value += start
+		sb.WriteString(start)
 		if !ok {
-			return value
+			return sb.String()
 		}
 	}
 }
