@@ -452,3 +452,27 @@ func TestAssembleCommand_SetupBox_ExportedBins_InvalidExportPath(t *testing.T) {
 		})
 	}
 }
+
+func TestAssembleCommand_ConfiguredHome(t *testing.T) {
+	for _, tc := range []struct {
+		name, customHome, manifestHome, want string
+	}{
+		{"prefix", "", "", "/boxes/dev"},
+		{"custom home overrides prefix", "/custom", "", "/custom"},
+		{"manifest overrides config", "/custom", "/explicit", "/explicit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &testutil.MockContainerManager{}
+			cfg := &config.Values{ContainerHomePrefix: "/boxes", ContainerCustomHome: tc.customHome}
+			cmd := commands.NewAssembleCommand(cfg, mock, nil, ui.NewDevNullProgress(), ui.NewPrinter(io.Discard, false))
+
+			err := cmd.Execute(t.Context(), commands.AssembleOptions{
+				Items: []manifest.Item{{Name: "dev", Image: "alpine", Home: tc.manifestHome}},
+			})
+			require.NoError(t, err)
+			require.Len(t, mock.Spy.Create, 1)
+			opts := mock.Spy.Create[0][0].(containermanager.CreateOptions)
+			assert.Equal(t, tc.want, opts.ContainerUserCustomHome)
+		})
+	}
+}

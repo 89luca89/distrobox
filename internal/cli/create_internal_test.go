@@ -21,6 +21,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,11 +36,12 @@ type createSpy struct {
 	spyContainerManager
 
 	created containermanager.CreateOptions
+	err     error
 }
 
 func (s *createSpy) Create(_ context.Context, opts containermanager.CreateOptions) error {
 	s.created = opts
-	return nil
+	return s.err
 }
 
 func TestCreateFlags_KeepCommas(t *testing.T) {
@@ -66,6 +68,35 @@ func TestCreateFlags_KeepCommas(t *testing.T) {
 
 			assert.Equal(t, []string{"/a:/b:ro,z", "/c:/d"}, spy.created.AdditionalVolumes)
 			assert.Equal(t, []string{"--mount", "type=bind,source=/e,target=/f"}, spy.created.AdditionalFlags)
+		})
+	}
+}
+
+func TestCreateConfiguredHome(t *testing.T) {
+	// Stop at Create so enter doesn't write a desktop entry and ephemeral doesn't run cleanup.
+	stop := errors.New("stop after recording create options")
+
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		customHome string
+		want       string
+	}{
+		{"ephemeral prefix", []string{"ephemeral", "--name", "dev"}, "", "/boxes/dev"},
+		{"ephemeral explicit home", []string{"ephemeral", "--name", "dev", "--home", "/explicit"}, "/custom", "/explicit"},
+		{"enter missing prefix", []string{"enter", "--yes", "dev"}, "", "/boxes/dev"},
+		{"enter missing custom home", []string{"enter", "--yes", "dev"}, "/custom", "/custom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := config.DefaultValues()
+			cfg.ContainerHomePrefix = "/boxes"
+			cfg.ContainerCustomHome = tc.customHome
+			spy := &createSpy{err: stop}
+			ctx := context.WithValue(t.Context(), containerManagerKey, spy)
+			root := &cli.Command{Commands: []*cli.Command{newEphemeralCommand(cfg), newEnterCommand(cfg)}}
+
+			require.ErrorIs(t, root.Run(ctx, append([]string{"distrobox"}, tc.args...)), stop)
+			assert.Equal(t, tc.want, spy.created.ContainerUserCustomHome)
 		})
 	}
 }
