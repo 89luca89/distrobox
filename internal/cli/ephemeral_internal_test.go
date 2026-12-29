@@ -151,6 +151,7 @@ func TestEphemeralCommand_ContainerNameFromFlag(t *testing.T) {
 
 type pullTrackingManager struct {
 	spyContainerManager
+
 	pulls int
 }
 
