@@ -245,10 +245,10 @@ func createAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) err
 
 	// Setting Value: to the resolved default (so --help is honest) means
 	// cmd.String("name"/"hostname") returns that default even when the user
-	// passed nothing on the CLI. Two shell branches rely on the option being
-	// empty to fire — basename(image) in makeContainerName
-	// (distrobox-create:495-497) and the `<name>.<host>` prefix under
-	// --unshare-netns in makeContainerHostname (lines 503-505). When neither
+	// passed nothing on the CLI. Two branches rely on the option being empty
+	// to fire — deriving the name from basename(image) in
+	// containercreate.ResolveContainerName and the `<name>.<host>` prefix
+	// under --unshare-netns in containercreate.ResolveHostname. When neither
 	// the flag nor the env var was supplied, restore "" so they still fire.
 	if !cmd.IsSet("name") && cfg.ContainerName == "" {
 		opts.ContainerName = ""
