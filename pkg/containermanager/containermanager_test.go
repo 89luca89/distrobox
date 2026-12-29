@@ -21,8 +21,9 @@ package containermanager_test
 
 import (
 	"os"
-	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -127,19 +128,19 @@ func TestIsTTY_DevNullNotATerminal(t *testing.T) {
 	defer devNull.Close()
 
 	// Keep the real fds around so we can restore them on the way out.
-	savedStdin, err := syscall.Dup(syscall.Stdin)
+	savedStdin, err := unix.Dup(unix.Stdin)
 	require.NoError(t, err, "dup stdin")
-	savedStdout, err := syscall.Dup(syscall.Stdout)
+	savedStdout, err := unix.Dup(unix.Stdout)
 	require.NoError(t, err, "dup stdout")
 	defer func() {
-		_ = syscall.Dup2(savedStdin, syscall.Stdin)
-		_ = syscall.Dup2(savedStdout, syscall.Stdout)
-		_ = syscall.Close(savedStdin)
-		_ = syscall.Close(savedStdout)
+		_ = unix.Dup2(savedStdin, unix.Stdin)
+		_ = unix.Dup2(savedStdout, unix.Stdout)
+		_ = unix.Close(savedStdin)
+		_ = unix.Close(savedStdout)
 	}()
 
-	require.NoError(t, syscall.Dup2(int(devNull.Fd()), syscall.Stdin), "dup2 stdin")
-	require.NoError(t, syscall.Dup2(int(devNull.Fd()), syscall.Stdout), "dup2 stdout")
+	require.NoError(t, unix.Dup2(int(devNull.Fd()), unix.Stdin), "dup2 stdin")
+	require.NoError(t, unix.Dup2(int(devNull.Fd()), unix.Stdout), "dup2 stdout")
 
 	assert.False(t, containermanager.IsTTY(),
 		"stdin/stdout pointing at /dev/null must not be considered a tty")
