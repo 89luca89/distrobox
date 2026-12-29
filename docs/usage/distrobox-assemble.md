@@ -100,6 +100,20 @@ running them.
 **Disclaimer**: You need to start the container once to ensure it is fully initialized and created
 before cloning it. The container being copied must also be stopped before the cloning process can proceed.
 
+**Manifest syntax**
+
+The manifest is a list of `[name]` sections, each followed by its `option=value` lines:
+
+- `option: value` is accepted too.
+- Everything after a `#` or `;` is a comment, except inside a quoted value.
+- Values can be enclosed in single or double quotes, which are removed. There are no escape sequences.
+- A value that ends with `\` continues on the next line. Comments are not recognized in these values.
+- A value enclosed in `"""` or in backquotes is taken as it is, and can span several lines.
+
+Options before the first section, or without a `=` or `:`, are errors. Unknown options are ignored.
+References to other options, such as `%(home)s`, are not expanded, and a section named `[a.b]` does not
+inherit anything from `[a]`.
+
 **Available options**
 
 This is a list of available options with the corresponding type:

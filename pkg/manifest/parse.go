@@ -22,15 +22,13 @@ package manifest
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
-
-	"gopkg.in/ini.v1"
 
 	"github.com/89luca89/distrobox/internal/userenv"
 )
@@ -64,6 +62,19 @@ type Item struct {
 	ExportedBinsPath   string
 }
 
+// manifestSection is a section of the manifest file.
+type manifestSection struct {
+	name    string
+	options []option       // As declared, including the include directives
+	values  []optionValues // Set once the includes are resolved
+}
+
+// optionValues holds the values of an option, without repetitions.
+type optionValues struct {
+	name string
+	all  []string
+}
+
 // Parse reads and parses a manifest file from the given filepath or URL.
 // It supports 'include=' directives to include sections within the same file.
 // Returns a slice of Item structs representing each section in the manifest.
@@ -73,43 +84,32 @@ func Parse(ctx context.Context, filepath string) ([]Item, error) {
 		return nil, fmt.Errorf("failed to read manifest: %w", err)
 	}
 
-	cfg, err := ini.LoadSources(ini.LoadOptions{AllowShadows: true}, data)
+	sections, err := readSections(string(data))
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse INI: %w", err)
 	}
 
-	if len(cfg.Section(ini.DefaultSection).Keys()) > 0 {
-		return nil, errors.New("key-value pair found outside of a section")
-	}
-
-	if err := expandIncludes(cfg); err != nil {
+	if err := expandIncludes(&sections); err != nil {
 		return nil, fmt.Errorf("failed to expand includes: %w", err)
 	}
 
 	env := userenv.LoadUserEnvironment(ctx)
 
-	items := make([]Item, 0, len(cfg.Sections())-1)
-	for _, section := range cfg.Sections() {
-		if section.Name() == ini.DefaultSection {
-			continue
-		}
+	items := make([]Item, 0, len(sections))
+	for _, section := range sections {
 		items = append(items, sectionToItem(section, env))
 	}
 
 	return items, nil
 }
 
-// expandIncludes resolves include= directives by copying keys from referenced sections.
-func expandIncludes(cfg *ini.File) error {
+// expandIncludes resolves include= directives by copying options from referenced sections.
+func expandIncludes(sections *[]*manifestSection) error {
 	processing := make(map[string]bool) // Currently in call stack (cycle detection)
 	processed := make(map[string]bool)  // Already fully resolved (skip duplicates)
 
-	for _, section := range cfg.Sections() {
-		if section.Name() == ini.DefaultSection {
-			continue
-		}
-
-		if err := resolveIncludes(cfg, section, processing, processed); err != nil {
+	for _, section := range *sections {
+		if err := resolveIncludes(sections, section, processing, processed); err != nil {
 			return err
 		}
 	}
@@ -117,8 +117,8 @@ func expandIncludes(cfg *ini.File) error {
 	return nil
 }
 
-func resolveIncludes(cfg *ini.File, section *ini.Section, processing, processed map[string]bool) error {
-	name := section.Name()
+func resolveIncludes(sections *[]*manifestSection, section *manifestSection, processing, processed map[string]bool) error {
+	name := section.name
 
 	if processed[name] {
 		return nil
@@ -129,51 +129,75 @@ func resolveIncludes(cfg *ini.File, section *ini.Section, processing, processed 
 
 	processing[name] = true
 
-	includes := section.Key("include").ValueWithShadows()
-	section.DeleteKey("include")
+	for _, opt := range section.options {
+		if opt.name != "include" {
+			section.addValue(opt.name, opt.value)
+		}
+	}
 
-	for _, includeName := range includes {
-		if includeName == "" {
+	for _, opt := range section.options {
+		if opt.name != "include" || opt.value == "" {
 			continue
 		}
 
-		src := cfg.Section(includeName)
-		if src == nil || src.Name() == ini.DefaultSection {
-			return fmt.Errorf("included section [%s] not found", includeName)
+		if opt.value == defaultSection {
+			return fmt.Errorf("included section [%s] not found", opt.value)
 		}
 
-		if err := resolveIncludes(cfg, src, processing, processed); err != nil {
+		src := findSection(*sections, opt.value)
+		if src == nil {
+			src = &manifestSection{name: opt.value}
+			*sections = append(*sections, src)
+		}
+
+		if err := resolveIncludes(sections, src, processing, processed); err != nil {
 			return err
 		}
 
-		for _, key := range src.Keys() {
-			for _, v := range key.ValueWithShadows() {
-				if _, err := section.NewKey(key.Name(), v); err != nil {
-					return fmt.Errorf("failed to copy key %s from section [%s]: %w", key.Name(), includeName, err)
-				}
-			}
-		}
+		section.addValuesFrom(src)
 	}
 
 	processed[name] = true
 	return nil
 }
 
-// sectionToItem converts an ini.Section to an Item struct.
-func sectionToItem(section *ini.Section, env *userenv.UserEnvironment) Item { //nolint:funlen // Function length is acceptable here.
-	item := Item{Name: strings.TrimSpace(section.Name())}
+// addValue adds a value to an option, unless the option already has it.
+func (s *manifestSection) addValue(name, value string) {
+	i := slices.IndexFunc(s.values, func(v optionValues) bool { return v.name == name })
+	if i == -1 {
+		i = len(s.values)
+		s.values = append(s.values, optionValues{name: name})
+	}
+
+	if value != "" && !slices.Contains(s.values[i].all, value) {
+		s.values[i].all = append(s.values[i].all, value)
+	}
+}
+
+// addValuesFrom adds the values of an included section.
+func (s *manifestSection) addValuesFrom(src *manifestSection) {
+	for _, opt := range src.values {
+		for _, value := range opt.all {
+			s.addValue(opt.name, value)
+		}
+	}
+}
+
+// sectionToItem converts a manifestSection to an Item struct.
+func sectionToItem(section *manifestSection, env *userenv.UserEnvironment) Item { //nolint:funlen // Function length is acceptable here.
+	item := Item{Name: strings.TrimSpace(section.name)}
 
 	// default, to be overridden by manifest value if provided
 	item.ExportedBinsPath = env.Home + "/.local/bin"
 
-	for _, key := range section.Keys() {
-		vals := key.ValueWithShadows()
+	for _, opt := range section.values {
+		vals := opt.all
 		if len(vals) == 0 {
 			continue // An empty value, such as home="", means not set.
 		}
 		last := vals[len(vals)-1]
 
-		switch key.Name() {
+		switch opt.name {
 		case "image":
 			item.Image = last
 		case "clone":
