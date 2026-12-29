@@ -167,6 +167,8 @@ Each `include` line behaves as if it were replaced by the attributes of the incl
 take the last value declared, so the ones after the `include` line override the included ones, and the ones before it are overridden.
 An attribute that the included definition does not set, or sets to an empty value, is left as it was.
 List attributes, like `additional_packages` and `init_hooks`, are accumulated in the same order, without repeated values.
+Values are compared as a whole, not by the single packages or arguments in them: `additional_packages="git vim"`
+followed by `additional_packages="git"` still lists `git` twice.
 
 For further explanation of each of the other options in the list, take a look at the [distrobox create usage](distrobox-create.md#synopsis),
 each option corresponds to one of the `create` flags.

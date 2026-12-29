@@ -33,6 +33,9 @@ import (
 	"github.com/89luca89/distrobox/internal/userenv"
 )
 
+// volumesOption is the name used for both `volume` and `volumes`.
+const volumesOption = "volumes"
+
 // Item represents a single section in the manifest file.
 type Item struct {
 	Name               string
@@ -71,9 +74,8 @@ type manifestSection struct {
 
 // optionValues holds the values set for an option.
 type optionValues struct {
-	name string
-	last string   // For single-value options
-	all  []string // For list options, without repeated values
+	name   string
+	values []string // Without repeated values for list options, only the last one for the others
 }
 
 // Parse reads and parses a manifest file from the given filepath or URL.
@@ -155,12 +157,22 @@ func resolveIncludes(sections []*manifestSection, section *manifestSection, proc
 	return nil
 }
 
-// addValue makes value the last one of an option, and adds it to the list of values if it is new.
+// isListOption reports whether an option accumulates its values instead of keeping only the last one.
+func isListOption(name string) bool {
+	switch name {
+	case "additional_flags", "additional_packages", "exported_apps", "exported_bins", "init_hooks", "pre_init_hooks", volumesOption:
+		return true
+	default:
+		return false
+	}
+}
+
+// addValue adds value to a list option if it is new, or replaces the value of a single-value option.
 func (s *manifestSection) addValue(name, value string) {
 	if name == "volume" {
 		// `volume` is the reference shell key (distrobox-assemble:63,451);
 		// `volumes` is also accepted.
-		name = "volumes"
+		name = volumesOption
 	}
 
 	i := slices.IndexFunc(s.values, func(v optionValues) bool { return v.name == name })
@@ -169,19 +181,19 @@ func (s *manifestSection) addValue(name, value string) {
 		s.values = append(s.values, optionValues{name: name})
 	}
 
-	s.values[i].last = value
-	if !slices.Contains(s.values[i].all, value) {
-		s.values[i].all = append(s.values[i].all, value)
+	if !isListOption(name) {
+		s.values[i].values = []string{value}
+	} else if !slices.Contains(s.values[i].values, value) {
+		s.values[i].values = append(s.values[i].values, value)
 	}
 }
 
 // addValuesFrom adds the values of an included section.
 func (s *manifestSection) addValuesFrom(src *manifestSection) {
 	for _, opt := range src.values {
-		for _, value := range opt.all {
+		for _, value := range opt.values {
 			s.addValue(opt.name, value)
 		}
-		s.addValue(opt.name, opt.last)
 	}
 }
 
@@ -193,7 +205,8 @@ func sectionToItem(section *manifestSection, env *userenv.UserEnvironment) Item 
 	item.ExportedBinsPath = env.Home + "/.local/bin"
 
 	for _, opt := range section.values {
-		last, vals := opt.last, opt.all
+		vals := opt.values
+		last := vals[len(vals)-1]
 
 		switch opt.name {
 		case "image":
@@ -253,7 +266,7 @@ func sectionToItem(section *manifestSection, env *userenv.UserEnvironment) Item 
 			item.InitHooks = append(item.InitHooks, vals...)
 		case "pre_init_hooks":
 			item.PreInitHooks = append(item.PreInitHooks, vals...)
-		case "volumes":
+		case volumesOption:
 			// Values are whitespace-split so a single `volume="/a:/b /c:/d"`
 			// yields separate mounts, matching the shell.
 			for _, v := range vals {
