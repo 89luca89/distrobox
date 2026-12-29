@@ -20,9 +20,12 @@
 package manifest_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -229,7 +232,7 @@ root=true
 [ubuntu24]
 pull=false # this will be overridden by the include
 include=ubuntu22
-image=ubuntu:22.04 # this will override the included image
+image=ubuntu:24.04 # this will override the included image
 `
 
 	manifestPath := t.TempDir() + "/manifest.ini"
@@ -252,9 +255,409 @@ image=ubuntu:22.04 # this will override the included image
 	// Check ubuntu24
 	ubuntu24 := parsed[1]
 	assert.Equal(t, "ubuntu24", ubuntu24.Name)
-	assert.Equal(t, "ubuntu:22.04", ubuntu24.Image)
+	assert.Equal(t, "ubuntu:24.04", ubuntu24.Image)
 	assert.True(t, ubuntu24.AlwaysPull)
 	assert.True(t, ubuntu24.Root)
+}
+
+func TestParse_ExpandIncludesInPlace(t *testing.T) {
+	const base = `
+[base]
+image=ubuntu:24.04
+home=/home/base
+init_hooks="echo base"
+`
+
+	tests := []struct {
+		name     string
+		manifest string
+		home     string
+		hooks    []string
+	}{
+		{
+			name: "values around an include",
+			manifest: base + `
+[child]
+home=/home/first
+init_hooks="echo before"
+include=base
+home=/home/final
+init_hooks="echo after"
+`,
+			home:  "/home/final",
+			hooks: []string{"echo before", "echo base", "echo after"},
+		},
+		{
+			name: "value before an include",
+			manifest: base + `
+[child]
+home=/home/first
+include=base
+`,
+			home:  "/home/base",
+			hooks: []string{"echo base"},
+		},
+		{
+			name: "last of multiple includes wins",
+			manifest: base + `
+[second]
+home=/home/second
+init_hooks="echo second"
+
+[child]
+include=base
+home=/home/child
+init_hooks="echo child"
+include=second
+`,
+			home:  "/home/second",
+			hooks: []string{"echo base", "echo child", "echo second"},
+		},
+		{
+			name: "same section included twice",
+			manifest: base + `
+[child]
+include=base
+home=/home/child
+include=base
+`,
+			home:  "/home/base",
+			hooks: []string{"echo base"},
+		},
+		{
+			name: "included section repeating a value",
+			manifest: base + `
+[second]
+home=/home/second
+home=/home/other
+home=/home/second
+
+[child]
+include=base
+include=second
+`,
+			home:  "/home/second",
+			hooks: []string{"echo base"},
+		},
+		{
+			name: "sections sharing an ancestor",
+			manifest: base + `
+[left]
+include=base
+home=/home/left
+init_hooks="echo left"
+
+[right]
+include=base
+init_hooks="echo right"
+
+[child]
+include=left
+include=right
+`,
+			home:  "/home/base",
+			hooks: []string{"echo base", "echo left", "echo right"},
+		},
+		{
+			name: "nested includes",
+			manifest: base + `
+[middle]
+init_hooks="echo middle before"
+include=base
+home=/home/middle
+init_hooks="echo middle after"
+
+[child]
+init_hooks="echo child before"
+include=middle
+home=/home/base
+init_hooks="echo child after"
+`,
+			home: "/home/base",
+			hooks: []string{
+				"echo child before", "echo middle before", "echo base", "echo middle after", "echo child after",
+			},
+		},
+		{
+			name: "section included before it is defined",
+			manifest: `
+[child]
+include=base
+home=/home/child
+` + base,
+			home:  "/home/child",
+			hooks: []string{"echo base"},
+		},
+		{
+			name: "section declared in two parts",
+			manifest: `
+[child]
+include=base
+` + base + `
+[child]
+home=/home/child
+`,
+			home:  "/home/child",
+			hooks: []string{"echo base"},
+		},
+		{
+			name: "empty values are not set",
+			manifest: base + `
+[child]
+include=base
+include=
+home=""
+init_hooks=
+`,
+			home:  "/home/base",
+			hooks: []string{"echo base"},
+		},
+		{
+			name: "quotes, spaces and inline comments",
+			manifest: base + `
+[child]
+  "include" = "base"  # comment
+home : '/home/child' ; comment
+init_hooks="echo child # not a comment"
+`,
+			home:  "/home/child",
+			hooks: []string{"echo base", "echo child # not a comment"},
+		},
+		{
+			name: "include inside multiline values",
+			manifest: base + `
+[child]
+home=/home/first
+init_hooks=echo \
+include=base
+init_hooks="""echo one
+include=base
+[base]
+
+echo two \
+"""
+`,
+			home:  "/home/first",
+			hooks: []string{"echo include=base", "echo one\ninclude=base\n[base]\n\necho two \\\n"},
+		},
+		{
+			name: "include name on a continuation line",
+			manifest: base + `
+[child]
+home=/home/first
+include=ba\
+se
+`,
+			home:  "/home/base",
+			hooks: []string{"echo base"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			manifestPath := t.TempDir() + "/manifest.ini"
+			err := os.WriteFile(manifestPath, []byte(tt.manifest), 0o644)
+			require.NoError(t, err)
+
+			parsed, err := manifest.Parse(t.Context(), manifestPath)
+			require.NoError(t, err)
+
+			i := slices.IndexFunc(parsed, func(item manifest.Item) bool { return item.Name == "child" })
+			require.NotEqual(t, -1, i)
+			assert.Equal(t, tt.home, parsed[i].Home)
+			assert.Equal(t, tt.hooks, parsed[i].InitHooks)
+		})
+	}
+}
+
+func TestParse_OverrideIncludedBool(t *testing.T) {
+	rawManifest := `
+[base]
+root=true
+
+[child]
+include=base
+root=false
+
+[grandchild]
+include=child
+root=true
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.NoError(t, err)
+	require.Len(t, parsed, 3)
+
+	assert.True(t, parsed[0].Root)
+	assert.False(t, parsed[1].Root)
+	assert.True(t, parsed[2].Root)
+}
+
+func TestParse_UnsetAndZeroValuesWithInclude(t *testing.T) {
+	const values = `
+[set]
+root=true
+home=/home/set
+
+[unset]
+image=ubuntu:24.04
+
+[empty]
+root=
+home=""
+
+[zero]
+root=false
+`
+
+	tests := []struct {
+		name     string
+		includes string
+		root     bool
+		home     string
+	}{
+		{"unset after set", "include=set\ninclude=unset", true, "/home/set"},
+		{"unset after own values", "root=true\nhome=/home/own\ninclude=unset", true, "/home/own"},
+		{"empty after set", "include=set\ninclude=empty", true, "/home/set"},
+		{"own empty values after set", "include=set\nroot=\nhome=\"\"", true, "/home/set"},
+		{"zero after set", "include=set\ninclude=zero", false, "/home/set"},
+		{"zero after own values", "root=true\ninclude=zero", false, ""},
+		{"set after zero", "include=zero\ninclude=set", true, "/home/set"},
+		{"unset after zero", "include=set\ninclude=zero\ninclude=unset", false, "/home/set"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			manifestPath := t.TempDir() + "/manifest.ini"
+			err := os.WriteFile(manifestPath, []byte(values+"\n[child]\n"+tt.includes+"\n"), 0o644)
+			require.NoError(t, err)
+
+			parsed, err := manifest.Parse(t.Context(), manifestPath)
+			require.NoError(t, err)
+			require.Len(t, parsed, 5)
+
+			assert.Equal(t, tt.root, parsed[4].Root)
+			assert.Equal(t, tt.home, parsed[4].Home)
+		})
+	}
+}
+
+func TestParse_LastSingleValueWins(t *testing.T) {
+	rawManifest := `
+[base]
+image=ubuntu:24.04
+root=true
+
+[child]
+include=base
+root=false
+root=true
+root=false
+
+[alone]
+home=/home/a
+home=/home/b
+home=/home/a
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.NoError(t, err)
+	require.Len(t, parsed, 3)
+
+	assert.True(t, parsed[0].Root)
+	assert.False(t, parsed[1].Root)
+	assert.Equal(t, "/home/a", parsed[2].Home)
+}
+
+func TestParse_VolumeOrder(t *testing.T) {
+	rawManifest := `
+[base]
+volumes="/c:/c"
+volume="/d:/d"
+
+[child]
+volume="/a:/a"
+volumes="/b:/b"
+volume="/a:/a"
+include=base
+volumes="/a:/a"
+volume="/e:/e /f:/f"
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.NoError(t, err)
+	require.Len(t, parsed, 2)
+
+	assert.Equal(t, []string{"/c:/c", "/d:/d"}, parsed[0].Volumes)
+	assert.Equal(t, []string{"/a:/a", "/b:/b", "/c:/c", "/d:/d", "/e:/e", "/f:/f"}, parsed[1].Volumes)
+}
+
+func TestParse_SharedAncestorsDoNotGrow(t *testing.T) {
+	const sections = 60
+
+	var rawManifest strings.Builder
+	rawManifest.WriteString("[s0]\nhome=/home/s0\ninit_hooks=echo s0\n")
+	hooks := []string{"echo s0"}
+	for i := 1; i < sections; i++ {
+		fmt.Fprintf(&rawManifest, "[s%d]\ninclude=s%d\ninit_hooks=echo s%d\ninclude=s%d\n", i, i-1, i, i-1)
+		hooks = append(hooks, fmt.Sprintf("echo s%d", i))
+	}
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest.String()), 0o644)
+	require.NoError(t, err)
+
+	// Without resolving each section once, this would copy the first one 2^59 times.
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.NoError(t, err)
+	require.Len(t, parsed, sections)
+
+	assert.Equal(t, "/home/s0", parsed[sections-1].Home)
+	assert.Equal(t, hooks, parsed[sections-1].InitHooks)
+}
+
+func TestParse_FailMissingInclude(t *testing.T) {
+	rawManifest := `
+[child]
+include=missing
+image=ubuntu:24.04
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.ErrorContains(t, err, "included section [missing] not found")
+	assert.Nil(t, parsed)
+}
+
+func TestParse_FailSelfInclude(t *testing.T) {
+	rawManifest := `
+[a]
+include=a
+image=img_a
+`
+
+	manifestPath := t.TempDir() + "/manifest.ini"
+	err := os.WriteFile(manifestPath, []byte(rawManifest), 0o644)
+	require.NoError(t, err)
+
+	parsed, err := manifest.Parse(t.Context(), manifestPath)
+	require.ErrorContains(t, err, "circular include detected: a")
+	assert.Nil(t, parsed)
 }
 
 func TestManifest_ParseFromUrl(t *testing.T) {
