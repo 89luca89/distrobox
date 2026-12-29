@@ -21,6 +21,7 @@ package commands_test
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 
@@ -53,4 +54,17 @@ func TestUpgradeCommand_PrintsBannerNoPrompt(t *testing.T) {
 	assert.Contains(t, out, "Upgrading box1...")
 	assert.Contains(t, out, "Upgrading box2...")
 	assert.Len(t, mock.Spy.Enter, 2, "each container is entered to run the upgrade")
+}
+
+func TestUpgradeCommand_RunningWithNames(t *testing.T) {
+	mock := &testutil.MockContainerManager{
+		ListContainersResult: []containermanager.Container{
+			{Name: "other", Status: "Up", Labels: map[string]string{"manager": "distrobox"}},
+		},
+	}
+	cmd := commands.NewUpgradeCommand(&config.Values{}, mock, ui.NewDevNullProgress(), ui.NewPrinter(io.Discard, false))
+
+	err := cmd.Execute(t.Context(), &commands.UpgradeOptions{Running: true, ContainerNames: []string{"box"}})
+	require.ErrorContains(t, err, "--running")
+	assert.Empty(t, mock.Spy.Enter)
 }

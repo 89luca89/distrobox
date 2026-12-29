@@ -67,6 +67,8 @@ func (c *UpgradeCommand) Execute(ctx context.Context, opts *UpgradeOptions) erro
 	var containerNames []string
 
 	switch {
+	case opts.Running && len(opts.ContainerNames) > 0:
+		return errors.New("cannot use --running with container names")
 	case opts.All, opts.Running:
 		containers, err := c.listCmd.Execute(ctx)
 		if err != nil {
