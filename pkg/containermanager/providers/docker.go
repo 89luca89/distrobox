@@ -606,20 +606,19 @@ func (d *Docker) Enter(
 		progress.Finalize("Container Setup Complete!")
 	}
 
-	_, err = d.run(ctx, append(command, commandArgs...), runOptions{Interactive: true})
-	if err == nil {
-		return nil
+	if _, err := d.run(ctx, append(command, commandArgs...), runOptions{Interactive: true}); err != nil {
+		// docker exec exited with the status of the command it ran (or with its
+		// own 125/126/127). Keep that status, so that enter and ephemeral can
+		// exit with it.
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return &containermanager.ExitError{Err: exitErr}
+		}
+
+		return err
 	}
 
-	// docker exec exited with the status of the command it ran (or with its
-	// own 125/126/127). Keep that status, so that enter and ephemeral can
-	// exit with it.
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return &containermanager.ExitError{Err: exitErr}
-	}
-
-	return err
+	return nil
 }
 
 func (d *Docker) Remove(
