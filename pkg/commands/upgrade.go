@@ -67,7 +67,9 @@ func (c *UpgradeCommand) Execute(ctx context.Context, opts *UpgradeOptions) erro
 	var containerNames []string
 
 	switch {
-	case opts.All, opts.Running:
+	case opts.Running && (!opts.All || len(opts.ContainerNames) > 0):
+		return errors.New("--running requires --all and cannot be used with container names")
+	case opts.All:
 		containers, err := c.listCmd.Execute(ctx)
 		if err != nil {
 			return fmt.Errorf("failed to list containers: %w", err)

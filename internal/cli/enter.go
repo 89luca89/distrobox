@@ -185,10 +185,12 @@ func offerCreateMissing(
 	prompter := ui.NewPrompter(*bufio.NewReader(os.Stdin), os.Stdout)
 	createCmd := commands.NewCreateCommand(cfg, cm, progress, prompter)
 	_, err := createCmd.Execute(ctx, commands.CreateOptions{
-		ContainerName:  containerName,
-		ContainerImage: image,
-		GenerateEntry:  true,
-		NonInteractive: true,
+		ContainerName:           containerName,
+		ContainerImage:          image,
+		ContainerUserCustomHome: cfg.ContainerCustomHome,
+		ContainerHomePrefix:     cfg.ContainerHomePrefix,
+		GenerateEntry:           true,
+		NonInteractive:          true,
 	})
 	if err != nil {
 		return false, fmt.Errorf("failed to create container %s: %w", containerName, err)

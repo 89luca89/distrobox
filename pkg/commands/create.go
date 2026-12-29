@@ -120,7 +120,7 @@ func NewCreateCommand(cfg *config.Values, cm containermanager.ContainerManager, 
 func (c *CreateCommand) Execute(ctx context.Context, opts CreateOptions) (*CreateResult, error) {
 	containerImage := c.makeContainerImage(&opts)
 	containerName := c.makeContainerName(&opts, containerImage)
-	containerHostname, err := c.makeContainerHostname(&opts)
+	containerHostname, err := c.makeContainerHostname(&opts, containerName)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +254,7 @@ func (c *CreateCommand) makeContainerName(opts *CreateOptions, containerImage st
 	return containerName
 }
 
-func (c *CreateCommand) makeContainerHostname(opts *CreateOptions) (string, error) {
+func (c *CreateCommand) makeContainerHostname(opts *CreateOptions, containerName string) (string, error) {
 	containerHostname := opts.ContainerHostname
 	if containerHostname == "" {
 		hostname, err := os.Hostname()
@@ -263,7 +263,11 @@ func (c *CreateCommand) makeContainerHostname(opts *CreateOptions) (string, erro
 		}
 		containerHostname = hostname
 		if opts.UnshareNetNs {
-			containerHostname = fmt.Sprintf("%s.%s", opts.ContainerName, hostname)
+			containerHostname = fmt.Sprintf("%s.%s", containerName, hostname)
+			// An automatically chosen name shouldn't make an otherwise valid hostname too long.
+			if opts.ContainerName == "" && len(containerHostname) > maxHostnameLength {
+				containerHostname = hostname
+			}
 		}
 	}
 

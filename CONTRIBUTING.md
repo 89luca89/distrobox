@@ -18,7 +18,8 @@ We actively welcome your pull requests:
 3. If you've changed APIs, update the documentation.
 4. Ensure the test suite passes.
 5. Make sure your code lints.
-6. Issue that pull request!
+6. Make sure your commits are gpg-signed.
+7. Issue that pull request!
 
 ## Any contributions you make will be under the GPLv3 Software License
 
@@ -83,6 +84,7 @@ done
   strict POSIX compliant shell to verify. `dash` is available in all major distributions'
   repositories.
 
+- use `golangci-lint` to check for Go coding style issues
 - use `shellcheck` to check for posix compliance and bashisms using:
   - install from: [HERE](https://github.com/koalaman/shellcheck)
     following [this](https://github.com/koalaman/shellcheck#installing)
@@ -107,7 +109,7 @@ done
   - `if ! my_function; then ...`
     this is important to handle errors gracefully and to potentially warn users
     of what's happening
-- Use snake_case for variable naming. Keep variable names lowercase if they are
+- Use snake_case for variable naming in POSIX shell. Keep variable names lowercase if they are
   not an environment variable
 - Don't hesitate to comment your code! We're placing high importance on this to
   maintain the code readable and understandeable

@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/89luca89/distrobox/internal/executable"
 	insidedistrobox "github.com/89luca89/distrobox/internal/inside-distrobox"
 	"github.com/89luca89/distrobox/internal/userenv"
 	"github.com/89luca89/distrobox/pkg/containermanager"
@@ -128,7 +129,7 @@ func (d *Docker) Create(
 	}
 
 	// ensure custom home dir exists, if needed
-	if opts.ContainerUserCustomHome != "" && !containermanager.PathExists(opts.ContainerUserCustomHome) {
+	if !opts.DryRun && opts.ContainerUserCustomHome != "" && !containermanager.PathExists(opts.ContainerUserCustomHome) {
 		//nolint:gosec // 0755 is the same as from distrobox v1, let's keep it for compatibility
 		if err := os.MkdirAll(opts.ContainerUserCustomHome, 0755); err != nil {
 			return fmt.Errorf("failed to create custom home directory: %w", err)
@@ -869,7 +870,7 @@ func (d *Docker) generateEnterCommand(
 	cmd = append(cmd, fmt.Sprintf("--workdir=%s", workdir))
 	cmd = append(cmd, fmt.Sprintf("--env=PWD=%s", workdir))
 
-	executablePath, err := os.Executable()
+	executablePath, err := executable.Path()
 	if err != nil {
 		return nil, nil, fmt.Errorf("error getting the executable path: %w", err)
 	}
