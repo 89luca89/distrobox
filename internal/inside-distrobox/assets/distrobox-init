@@ -2037,10 +2037,13 @@ printf "distrobox: Setting up read-write mounts...\n"
 
 # On some ostree systems, home is in /var/home, but most of the software expects
 # it to be in /home. In the hosts systems this is fixed by using a symlink.
-# Do something similar here with a bind mount, unless /home is already a
-# symlink to /var/home: in that case /home/USER is /var/home/USER and binding
-# the host home over it would be wrong.
-if [ -e "/var/home/${container_user_name}" ] && [ ! -L /home ]; then
+# Do something similar here with a bind mount, unless the user's home in /home
+# already refers to the same directory as /var/home/USER (e.g. /home is a
+# symlink to /var/home, or /home/USER is a symlink to /var/home/USER). Compare
+# the actual objects rather than /home itself: /home may point elsewhere
+# (e.g. /data/home), in which case the bind mount is still needed.
+# shellcheck disable=SC3013 # -ef is supported by dash, bash and busybox sh
+if [ -e "/var/home/${container_user_name}" ] && ! [ "/home/${container_user_name}" -ef "/var/home/${container_user_name}" ]; then
 	if ! mount_bind "/run/host/var/home/${container_user_name}" "/home/${container_user_name}"; then
 		printf "Warning: Cannot bind mount %s to /run/host%s\n" "/var/home" "/home"
 	fi

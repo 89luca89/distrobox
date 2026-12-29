@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -186,49 +187,118 @@ func TestProvisionScripts_FallsBackWhenUnwritable(t *testing.T) {
 	assertAllScripts(t, dir)
 }
 
-// TestInitSkipsHomeBindWhenHomeIsSymlink runs the /var/home bind condition
-// taken from the embedded distrobox-init through dash, with a temporary root
-// standing in for /. When /home is already a symlink to /var/home, binding
-// /run/host/var/home/USER onto /home/USER is wrong, so it must be skipped.
-func TestInitSkipsHomeBindWhenHomeIsSymlink(t *testing.T) {
-	shPath, err := exec.LookPath("dash")
-	require.NoError(t, err)
+// initHomeBindCondition returns the /var/home bind-mount "if" statement from
+// the embedded distrobox-init, from its opening line through the line that
+// ends with "then". It matches on the statement's content, not on its layout,
+// so the condition may be wrapped across several lines.
+func initHomeBindCondition(t *testing.T, src string) string {
+	t.Helper()
+	lines := strings.Split(src, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "if ") || !strings.Contains(line, `"/var/home/${container_user_name}"`) {
+			continue
+		}
+		var b strings.Builder
+		for _, l := range lines[i:] {
+			b.WriteString(l + "\n")
+			if strings.HasSuffix(strings.TrimSpace(l), "then") {
+				return b.String()
+			}
+		}
+	}
+	t.Fatal("ostree /var/home bind condition not found in distrobox-init")
+	return ""
+}
 
+// TestInitHomeBindCondition runs the /var/home bind condition from the embedded
+// distrobox-init through each available shell, with a temporary root standing
+// in for /. The bind must be skipped only when the user's home in /home is the
+// same directory as /var/home/USER.
+func TestInitHomeBindCondition(t *testing.T) {
 	scriptsDir := t.TempDir()
-	_, err = insidedistrobox.ProvisionScripts(scriptsDir)
+	_, err := insidedistrobox.ProvisionScripts(scriptsDir)
 	require.NoError(t, err)
 	src, err := os.ReadFile(filepath.Join(scriptsDir, "distrobox-init"))
 	require.NoError(t, err)
+	cond := initHomeBindCondition(t, string(src))
 
-	var cond string
-	for _, line := range strings.Split(string(src), "\n") {
-		if strings.HasPrefix(line, `if [ -e "/var/home/${container_user_name}"`) {
-			cond = line
-			break
+	// Absolute paths in the condition are rebased onto root. The lookbehind
+	// class excludes word characters, dots, slashes and dashes, so "/home" is
+	// rebased only when it is an absolute path of its own, never a suffix of
+	// "/var/home" or part of a longer path.
+	absPath := regexp.MustCompile(`(?m)(^|[^\w./-])(/var)?/home`)
+
+	shells := []string{"dash", "bash"}
+	cases := []struct {
+		name  string
+		setup func(t *testing.T, root string)
+		bind  bool // whether the bind branch must be taken
+	}{
+		{
+			name: "home is a plain directory",
+			setup: func(t *testing.T, root string) {
+				require.NoError(t, os.Mkdir(filepath.Join(root, "home"), 0755))
+			},
+			bind: true,
+		},
+		{
+			name: "home is a symlink to var/home",
+			setup: func(t *testing.T, root string) {
+				require.NoError(t, os.Symlink(filepath.Join(root, "var", "home"), filepath.Join(root, "home")))
+			},
+			bind: false,
+		},
+		{
+			name: "home is a symlink to an unrelated directory",
+			setup: func(t *testing.T, root string) {
+				require.NoError(t, os.MkdirAll(filepath.Join(root, "data", "home", "alice"), 0755))
+				require.NoError(t, os.Symlink(filepath.Join(root, "data", "home"), filepath.Join(root, "home")))
+			},
+			bind: true,
+		},
+		{
+			name: "home is a directory whose user entry is a symlink to var/home",
+			setup: func(t *testing.T, root string) {
+				require.NoError(t, os.Mkdir(filepath.Join(root, "home"), 0755))
+				require.NoError(t, os.Symlink(filepath.Join(root, "var", "home", "alice"), filepath.Join(root, "home", "alice")))
+			},
+			bind: false,
+		},
+		{
+			name: "home is a directory whose user entry is a symlink to an unrelated directory",
+			setup: func(t *testing.T, root string) {
+				require.NoError(t, os.Mkdir(filepath.Join(root, "home"), 0755))
+				require.NoError(t, os.MkdirAll(filepath.Join(root, "data", "alice"), 0755))
+				require.NoError(t, os.Symlink(filepath.Join(root, "data", "alice"), filepath.Join(root, "home", "alice")))
+			},
+			bind: true,
+		},
+	}
+
+	for _, shell := range shells {
+		shPath, err := exec.LookPath(shell)
+		if err != nil {
+			t.Logf("skipping %s: not installed", shell)
+			continue
+		}
+		for _, tc := range cases {
+			t.Run(shell+"/"+tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				require.NoError(t, os.MkdirAll(filepath.Join(root, "var", "home", "alice"), 0755))
+				tc.setup(t, root)
+
+				body := absPath.ReplaceAllString(cond, "${1}"+root+"${2}/home")
+				script := "container_user_name=alice\n" + body + "\tprintf 'bind attempted'\nfi\n"
+				out, err := exec.Command(shPath, "-c", script).CombinedOutput()
+				require.NoError(t, err, string(out))
+				if tc.bind {
+					assert.Equal(t, "bind attempted", string(out))
+				} else {
+					assert.Empty(t, string(out))
+				}
+			})
 		}
 	}
-	require.NotEmpty(t, cond, "ostree /var/home bind condition not found in distrobox-init")
-
-	// runBind reports whether the bind branch is taken for a fake root whose
-	// /home is either a symlink to /var/home or a plain directory.
-	runBind := func(homeIsLink bool) string {
-		root := t.TempDir()
-		require.NoError(t, os.MkdirAll(filepath.Join(root, "var", "home", "alice"), 0755))
-		if homeIsLink {
-			require.NoError(t, os.Symlink(filepath.Join(root, "var", "home"), filepath.Join(root, "home")))
-		} else {
-			require.NoError(t, os.Mkdir(filepath.Join(root, "home"), 0755))
-		}
-		body := strings.ReplaceAll(cond, `"/var/home/`, `"`+root+`/var/home/`)
-		body = strings.ReplaceAll(body, "-L /home ", "-L "+root+"/home ")
-		script := "container_user_name=alice\n" + body + "\n\tprintf 'bind attempted'\nfi\n"
-		out, err := exec.Command(shPath, "-c", script).CombinedOutput()
-		require.NoError(t, err, string(out))
-		return string(out)
-	}
-
-	assert.Equal(t, "bind attempted", runBind(false), "bind must still run when /home is a plain directory")
-	assert.Empty(t, runBind(true), "bind attempted although /home is a symlink to /var/home")
 }
 
 // isDirWritable does a probing-write into dir to determine whether a
