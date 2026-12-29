@@ -56,15 +56,51 @@ func TestUpgradeCommand_PrintsBannerNoPrompt(t *testing.T) {
 	assert.Len(t, mock.Spy.Enter, 2, "each container is entered to run the upgrade")
 }
 
-func TestUpgradeCommand_RunningWithNames(t *testing.T) {
-	mock := &testutil.MockContainerManager{
-		ListContainersResult: []containermanager.Container{
-			{Name: "other", Status: "Up", Labels: map[string]string{"manager": "distrobox"}},
+func TestUpgradeCommand_Targets(t *testing.T) {
+	names := []string{"box2", "box1"}
+	for _, tc := range []struct {
+		name    string
+		opts    commands.UpgradeOptions
+		want    []string
+		wantErr string
+	}{
+		{"no target", commands.UpgradeOptions{}, nil, "specify the name"},
+		{"named", commands.UpgradeOptions{ContainerNames: []string{"box2"}}, []string{"box2"}, ""},
+		{"multiple names", commands.UpgradeOptions{ContainerNames: names}, []string{"box2", "box1"}, ""},
+		{"all", commands.UpgradeOptions{All: true}, []string{"box1", "box2"}, ""},
+		{"all running", commands.UpgradeOptions{All: true, Running: true}, []string{"box1"}, ""},
+		{"running alone", commands.UpgradeOptions{Running: true}, nil, "requires --all"},
+		{"running with name", commands.UpgradeOptions{Running: true, ContainerNames: []string{"box1"}}, nil, "--running"},
+		{
+			"all running with names",
+			commands.UpgradeOptions{All: true, Running: true, ContainerNames: names},
+			nil,
+			"container names",
 		},
-	}
-	cmd := commands.NewUpgradeCommand(&config.Values{}, mock, ui.NewDevNullProgress(), ui.NewPrinter(io.Discard, false))
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := &testutil.MockContainerManager{
+				ListContainersResult: []containermanager.Container{
+					{Name: "box1", Status: "Up", Labels: map[string]string{"manager": "distrobox"}},
+					{Name: "box2", Status: "Exited", Labels: map[string]string{"manager": "distrobox"}},
+				},
+			}
+			printer := ui.NewPrinter(io.Discard, false)
+			cmd := commands.NewUpgradeCommand(&config.Values{}, mock, ui.NewDevNullProgress(), printer)
 
-	err := cmd.Execute(t.Context(), &commands.UpgradeOptions{Running: true, ContainerNames: []string{"box"}})
-	require.ErrorContains(t, err, "--running")
-	assert.Empty(t, mock.Spy.Enter)
+			err := cmd.Execute(t.Context(), &tc.opts)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assert.Empty(t, mock.Spy.ListContainers)
+			} else {
+				require.NoError(t, err)
+			}
+
+			var got []string
+			for _, call := range mock.Spy.Enter {
+				got = append(got, call[0].(containermanager.EnterOptions).ContainerName)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
