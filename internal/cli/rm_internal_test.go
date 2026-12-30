@@ -35,6 +35,7 @@ import (
 
 type rmTargetSpy struct {
 	spyContainerManager
+
 	removed []string
 }
 
