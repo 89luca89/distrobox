@@ -359,3 +359,29 @@ exit "${FAKE_STATUS}"
 		})
 	}
 }
+
+// TestHostExecOnHostExplainsSharedSymlink checks that the refusal to run on the
+// host names its usual cause: a symlink in a directory shared with the host.
+func TestHostExecOnHostExplainsSharedSymlink(t *testing.T) {
+	for _, marker := range []string{"/run/.containerenv", "/.dockerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			t.Skip("the tests run inside a container")
+		}
+	}
+
+	dir := t.TempDir()
+	_, err := insidedistrobox.ProvisionScripts(dir)
+	require.NoError(t, err)
+
+	link := filepath.Join(dir, "git")
+	require.NoError(t, os.Symlink(filepath.Join(dir, "distrobox-host-exec"), link))
+	t.Setenv("container", "")
+
+	cmd := exec.Command("sh", link, "version")
+	out, _ := cmd.CombinedOutput()
+
+	assert.Equal(t, 126, cmd.ProcessState.ExitCode())
+	assert.Contains(t, string(out), "You must run  git inside a container!")
+	assert.Contains(t, string(out), "the host found the same symlink or wrapper in its PATH")
+	assert.Contains(t, string(out), "/usr/local/bin")
+}

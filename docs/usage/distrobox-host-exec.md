@@ -28,6 +28,10 @@ If no command is provided, it will execute "$SHELL".
 Alternatively, you can symlink a command name to `distrobox-host-exec`
 and then call that command by its name on the host, while inside of a container.
 
+Create the symlink in a directory that is not shared with the host, such as `/usr/local/bin`.
+The home directory is shared, so a symlink or wrapper script in `~/.local/bin` is usually
+in the host's `PATH` too. The host then runs it again instead of the real command, and it fails.
+
 # EXAMPLES
 
 ## Run individual commands
@@ -42,6 +46,8 @@ and then call that command by its name on the host, while inside of a container.
 	~$: distrobox-host-exec # No command, executes "$SHELL" on the host
 	~$: distrobox-host-exec # This command now runs on the host
 	You must run  distrobox-host-exec inside a container!
+	If you did, the host found the same symlink or wrapper in its PATH and ran it again.
+	Keep it in a directory that is not shared with the host, such as /usr/local/bin.
 
 ## Symlinking host commands
 
