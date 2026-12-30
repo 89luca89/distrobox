@@ -128,6 +128,12 @@ func ephemeralAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) 
 		CustomCommand: customCommand,
 	}
 
+	// In case we don't have a name leave the name empty so
+	// ephemeral can generate a unique name
+	if !cmd.IsSet("name") && cfg.ContainerName == "" {
+		opts.ContainerName = ""
+	}
+
 	progress := ui.NewProgress(os.Stderr)
 	printer := ui.NewPrinter(os.Stderr, true)
 	prompter := ui.NewPrompter(*bufio.NewReader(os.Stdin), os.Stdout)
