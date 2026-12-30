@@ -129,6 +129,9 @@ fi
 # Check we're running inside a container and not on the host
 if [ ! -f /run/.containerenv ] && [ ! -f /.dockerenv ] && [ -z "${container:-}" ]; then
 	printf >&2 "You must run %s inside a container!\n" " $(basename "$0")"
+	# The home is shared, so a symlink or wrapper there is often in the host's PATH too.
+	printf >&2 "If you did, the host found the same symlink or wrapper in its PATH and ran it again.\n"
+	printf >&2 "Keep it in a directory that is not shared with the host, such as /usr/local/bin.\n"
 	exit 126
 fi
 
