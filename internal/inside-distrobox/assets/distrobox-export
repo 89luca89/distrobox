@@ -293,7 +293,16 @@ if [ "${is_sudo}" -ne 0 ]; then
 	fi
 fi
 
-# Read the next desktop Exec argument without evaluating it.
+# next_launcher_arg reads the next desktop Exec argument without evaluating it.
+#
+# Arguments:
+#   None
+# Expected global variables:
+#   launcher_args: remaining Exec arguments
+# Expected env variables:
+#   None
+# Outputs:
+#   Updates launcher_arg and launcher_args. Returns 1 at the end or on an invalid argument.
 next_launcher_arg()
 {
 	launcher_args="${launcher_args#"${launcher_args%%[![:space:]]*}"}"
@@ -306,7 +315,7 @@ next_launcher_arg()
 		launcher_args="${launcher_tail}"
 		case "${launcher_char}" in
 			'"') launcher_quoted=$((1 - launcher_quoted)) ;;
-			'\')
+			\\)
 				[ -n "${launcher_args}" ] || return 1
 				launcher_tail="${launcher_args#?}"
 				launcher_arg="${launcher_arg}${launcher_args%"${launcher_tail}"}"
@@ -322,7 +331,16 @@ next_launcher_arg()
 	[ "${launcher_quoted}" -eq 0 ]
 }
 
-# Consume the launcher and its global options, leaving the enter arguments.
+# distrobox_launcher recognizes a launcher and consumes its global options.
+#
+# Arguments:
+#   None
+# Expected global variables:
+#   launcher_args: Exec arguments consumed by next_launcher_arg
+# Expected env variables:
+#   DISTROBOX_PATH: path of the current Distrobox executable
+# Outputs:
+#   Leaves the enter arguments in launcher_args and any env container name in launcher_container.
 distrobox_launcher()
 {
 	launcher_container=""
@@ -365,6 +383,18 @@ distrobox_launcher()
 	return 1
 }
 
+# launcher_app_from_container checks the container and command of an application launcher.
+#
+# Arguments:
+#   None
+# Expected global variables:
+#   container_name: current container
+#   launcher_container: default container name supplied by the launcher
+#   launcher_args: remaining enter arguments
+# Expected env variables:
+#   None
+# Outputs:
+#   Returns 0 for an application with a command in the current container.
 launcher_app_from_container()
 {
 	while next_launcher_arg; do
@@ -409,15 +439,23 @@ launcher_app_from_container()
 	return 1
 }
 
-# Export and deletion skip all Distrobox launchers. Listing needs a payload
-# for this exact container in the main desktop entry.
+# filter_desktop_launchers selects desktop files for export, deletion, or listing.
+#
+# Arguments:
+#   $1: candidates for export and deletion, or apps for listing
+# Expected global variables:
+#   container_name: current container, used by launcher_app_from_container
+# Expected env variables:
+#   DISTROBOX_PATH: path of the current Distrobox executable
+# Outputs:
+#   Reads filenames from standard input and prints selected files separated by ¤.
 filter_desktop_launchers()
 {
-	while IFS= read -r launcher_file; do
+	while IFS="" read -r launcher_file; do
 		[ -r "${launcher_file}" ] || continue
 		launcher_found=0
 		launcher_main_entry=0
-		while IFS= read -r launcher_line || [ -n "${launcher_line}" ]; do
+		while IFS="" read -r launcher_line || [ -n "${launcher_line}" ]; do
 			launcher_line="${launcher_line#"${launcher_line%%[![:blank:]]*}"}"
 			case "${launcher_line}" in
 				'['*)
@@ -438,6 +476,7 @@ filter_desktop_launchers()
 								launcher_found=1
 								break
 								;;
+							*) ;;
 						esac
 						if distrobox_launcher; then
 							launcher_found=1
@@ -448,12 +487,13 @@ filter_desktop_launchers()
 						break
 					fi
 					;;
+				*) ;;
 			esac
 		done < "${launcher_file}"
-		if { [ "$1" = "candidates" ] && [ "${launcher_found}" -eq 0 ]; } ||
-			{ [ "$1" = "apps" ] && [ "${launcher_found}" -eq 1 ]; }; then
-			printf "%s¤" "${launcher_file}"
-		fi
+		case "$1:${launcher_found}" in
+			candidates:0 | apps:1) printf "%s¤" "${launcher_file}" ;;
+			*) ;;
+		esac
 	done
 }
 
