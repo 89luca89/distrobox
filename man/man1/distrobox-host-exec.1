@@ -32,6 +32,13 @@ If no command is provided, it will execute \[lq]$SHELL\[rq].
 Alternatively, you can symlink a command name to
 \f[CR]distrobox\-host\-exec\f[R] and then call that command by its name
 on the host, while inside of a container.
+.PP
+Create the symlink in a directory that is not shared with the host, such
+as \f[CR]/usr/local/bin\f[R].
+The home directory is shared, so a symlink or wrapper script in
+\f[CR]\[ti]/.local/bin\f[R] is usually in the host\[cq]s \f[CR]PATH\f[R]
+too.
+The host then runs it again instead of the real command, and it fails.
 .SH EXAMPLES
 .SS Run individual commands
 .IP
@@ -47,6 +54,8 @@ distrobox\-host\-exec podman ps \-a
 \[ti]$: distrobox\-host\-exec # No command, executes \[dq]$SHELL\[dq] on the host
 \[ti]$: distrobox\-host\-exec # This command now runs on the host
 You must run  distrobox\-host\-exec inside a container!
+If you did, the host found the same symlink or wrapper in its PATH and ran it again.
+Keep it in a directory that is not shared with the host, such as /usr/local/bin.
 .EE
 .SS Symlinking host commands
 Use the host command name to create a symlink to
