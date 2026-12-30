@@ -138,6 +138,13 @@ func TestEphemeralCommand_CustomCommandVariants(t *testing.T) {
 	}
 }
 
+func TestEphemeralCommand_GeneratesNameWhenOmitted(t *testing.T) {
+	// Regression for #2254: ephemeral must not inherit create's default name.
+	opts := runEphemeral(t, "ephemeral", "--image", "alpine")
+
+	assert.Regexp(t, `^distrobox-[a-zA-Z0-9]+$`, opts.ContainerName)
+}
+
 // TestEphemeralCommand_ContainerNameFromFlag ensures that an explicit
 // --name is propagated through the create+enter pair. This is the
 // ephemeral-specific path (the normal flow auto-generates a name), so
