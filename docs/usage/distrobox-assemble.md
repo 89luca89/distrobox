@@ -100,6 +100,20 @@ running them.
 **Disclaimer**: You need to start the container once to ensure it is fully initialized and created
 before cloning it. The container being copied must also be stopped before the cloning process can proceed.
 
+**Manifest syntax**
+
+The manifest is a list of `[name]` sections, each followed by its `option=value` lines:
+
+- `option: value` is accepted too.
+- Everything after a `#` or `;` is a comment, except inside a quoted value.
+- Values can be enclosed in single or double quotes, which are removed. There are no escape sequences.
+- A value that ends with `\` continues on the next line. Comments are not recognized in these values.
+- A value enclosed in `"""` or in backquotes is taken as it is, and can span several lines.
+
+Options before the first section, or without a `=` or `:`, are errors. Unknown options are ignored.
+References to other options, such as `%(home)s`, are not expanded, and a section named `[a.b]` does not
+inherit anything from `[a]`.
+
 **Available options**
 
 This is a list of available options with the corresponding type:
@@ -149,8 +163,12 @@ declared multiple times to be compounded:
 
 The `include` option copies the attributes of a definition into another one. Recursive inclusions are allowed.
 It operates on the manifest file and the consequent `distrobox` containers have no relation of any kind.
-Please be aware that attributes in the including definition will not override nor shadow the ones in the included definition,
-they will simply duplicate.
+Each `include` line behaves as if it were replaced by the attributes of the included definition: single-value attributes
+take the last value declared, so the ones after the `include` line override the included ones, and the ones before it are overridden.
+An attribute that the included definition does not set, or sets to an empty value, is left as it was.
+List attributes, like `additional_packages` and `init_hooks`, are accumulated in the same order, without repeated values.
+Values are compared as a whole, not by the single packages or arguments in them: `additional_packages="git vim"`
+followed by `additional_packages="git"` still lists `git` twice.
 
 For further explanation of each of the other options in the list, take a look at the [distrobox create usage](distrobox-create.md#synopsis),
 each option corresponds to one of the `create` flags.

@@ -114,6 +114,7 @@ func ephemeralAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) 
 			AdditionalPackages:      cmd.StringSlice("additional-packages"),
 			Nopasswd:                cmd.Bool("absolutely-disable-root-password-i-am-really-positively-sure"),
 			ContainerUserCustomHome: cmd.String("home"),
+			ContainerHomePrefix:     cfg.ContainerHomePrefix,
 			Init:                    cmd.Bool("init"),
 			Nvidia:                  cmd.Bool("nvidia"),
 			ContainerInitHook:       cmd.String("init-hooks"),
@@ -121,9 +122,16 @@ func ephemeralAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) 
 			ContainerPlatform:       cmd.String("platform"),
 			GenerateEntry:           false,
 			Rootful:                 cmd.Bool("root"),
+			ContainerAlwaysPull:     cmd.Bool("pull"),
 			DryRun:                  cmd.Bool("dry-run"),
 		},
 		CustomCommand: customCommand,
+	}
+
+	// In case we don't have a name leave the name empty so
+	// ephemeral can generate a unique name
+	if !cmd.IsSet("name") && cfg.ContainerName == "" {
+		opts.ContainerName = ""
 	}
 
 	progress := ui.NewProgress(os.Stderr)
