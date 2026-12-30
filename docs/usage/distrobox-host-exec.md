@@ -11,6 +11,11 @@ Under the hood, distrobox-host-exec uses `host-spawn` a project that lets us
 execute commands back on the host.
 If the tool is not found the user will be prompted to install it.
 
+Upstream `host-spawn` does not publish prebuilt binaries for every architecture
+(for example ppc64le). On those systems, install `host-spawn` inside the
+container with its package manager (e.g. `dnf install host-spawn`), and
+distrobox-host-exec will use it.
+
 # SYNOPSIS
 
 Just pass to "distrobox-host-exec" any command and all its arguments, if any.
