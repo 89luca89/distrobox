@@ -21,9 +21,11 @@ package providers
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -773,6 +775,152 @@ func TestPodmanEnterPropagatesExecError(t *testing.T) {
 	assert.ErrorContains(t, err, "exit status 7")
 }
 
+func TestPodmanEnterFallsBackToNumericUserOnMissingPasswdEntry(t *testing.T) {
+	installFakePodmanRuntime(t)
+	logPath := filepath.Join(t.TempDir(), "calls.log")
+	t.Setenv("FAKE_ARGS_LOG", logPath)
+	t.Setenv("FAKE_INSPECT_STDOUT", podmanFakeInspectJSON("running"))
+	t.Setenv("FAKE_EXEC_SCRIPT", `
+		for arg in "$@"; do
+			if [ "$arg" = "--user=testuser" ]; then
+				printf "Error: unable to find user testuser: no matching entries in passwd file\n" >&2
+				exit 125
+			fi
+		done
+		exit 0
+	`)
+
+	err := NewPodman(false, "sudo", false, false).Enter(
+		t.Context(),
+		containermanager.EnterOptions{
+			ContainerName: "box",
+			CustomCommand: []string{"echo", "hello"},
+			NoTTY:         true,
+			NoWorkDir:     true,
+		},
+		ui.NewDevNullProgress(),
+		ui.NewPrinter(io.Discard, false),
+	)
+
+	require.NoError(t, err)
+	data, readErr := os.ReadFile(logPath)
+	require.NoError(t, readErr)
+	calls := strings.Split(strings.TrimSpace(string(data)), "\n")
+	require.Len(t, calls, 3)
+	assert.Contains(t, calls[0], "--user=testuser")
+	assert.Contains(t, calls[1], "exec --user=testuser box true")
+	wantNumeric := fmt.Sprintf("--user=%s:%s", strconv.Itoa(os.Getuid()), strconv.Itoa(os.Getgid()))
+	assert.Contains(t, calls[2], wantNumeric)
+	assert.Contains(t, calls[2], "echo hello")
+}
+
+func TestPodmanEnterDoesNotRetryWhenCommandExits125WithResolvableUser(t *testing.T) {
+	installFakePodmanRuntime(t)
+	logPath := filepath.Join(t.TempDir(), "calls.log")
+	t.Setenv("FAKE_ARGS_LOG", logPath)
+	t.Setenv("FAKE_INSPECT_STDOUT", podmanFakeInspectJSON("running"))
+	t.Setenv("FAKE_EXEC_SCRIPT", `
+		last=""
+		for arg in "$@"; do last="$arg"; done
+		if [ "$last" = "true" ]; then
+			exit 0
+		fi
+		exit 125
+	`)
+
+	err := NewPodman(false, "sudo", false, false).Enter(
+		t.Context(),
+		containermanager.EnterOptions{
+			ContainerName: "box",
+			CustomCommand: []string{"git", "bisect"},
+			NoTTY:         true,
+			NoWorkDir:     true,
+		},
+		ui.NewDevNullProgress(),
+		ui.NewPrinter(io.Discard, false),
+	)
+
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "exit status 125")
+	data, readErr := os.ReadFile(logPath)
+	require.NoError(t, readErr)
+	calls := strings.Split(strings.TrimSpace(string(data)), "\n")
+	require.Len(t, calls, 2)
+	assert.Contains(t, calls[1], "exec --user=testuser box true")
+}
+
+func TestPodmanEnterSkipsProbeOnNon125AndUnshareGroupsAndCustomUser(t *testing.T) {
+	t.Run("non-125 exit code does not probe", func(t *testing.T) {
+		installFakePodmanRuntime(t)
+		logPath := filepath.Join(t.TempDir(), "calls.log")
+		t.Setenv("FAKE_ARGS_LOG", logPath)
+		t.Setenv("FAKE_INSPECT_STDOUT", podmanFakeInspectJSON("running"))
+		t.Setenv("FAKE_EXEC_EXIT", "7")
+
+		err := NewPodman(false, "sudo", false, false).Enter(
+			t.Context(),
+			containermanager.EnterOptions{ContainerName: "box", CustomCommand: []string{"sh"}, NoTTY: true, NoWorkDir: true},
+			ui.NewDevNullProgress(),
+			ui.NewPrinter(io.Discard, false),
+		)
+
+		require.Error(t, err)
+		data, readErr := os.ReadFile(logPath)
+		require.NoError(t, readErr)
+		assert.Len(t, strings.Split(strings.TrimSpace(string(data)), "\n"), 1)
+	})
+
+	t.Run("unshare_groups uses root and does not probe", func(t *testing.T) {
+		installFakePodmanRuntime(t)
+		logPath := filepath.Join(t.TempDir(), "calls.log")
+		t.Setenv("FAKE_ARGS_LOG", logPath)
+		t.Setenv("FAKE_INSPECT_STDOUT", `[{"Id":"container-id","State":{"Status":"running"},"Config":{"Labels":{"distrobox.unshare_groups":"1"},"Env":["HOME=/home/testuser","PATH=/usr/bin:/bin"]}}]`)
+		t.Setenv("FAKE_EXEC_EXIT", "125")
+
+		err := NewPodman(false, "sudo", false, false).Enter(
+			t.Context(),
+			containermanager.EnterOptions{ContainerName: "box", CustomCommand: []string{"sh"}, NoTTY: true, NoWorkDir: true},
+			ui.NewDevNullProgress(),
+			ui.NewPrinter(io.Discard, false),
+		)
+
+		require.Error(t, err)
+		data, readErr := os.ReadFile(logPath)
+		require.NoError(t, readErr)
+		calls := strings.Split(strings.TrimSpace(string(data)), "\n")
+		require.Len(t, calls, 1)
+		assert.Contains(t, calls[0], "--user=root")
+	})
+
+	t.Run("explicit --user in additionalFlags skips fallback", func(t *testing.T) {
+		installFakePodmanRuntime(t)
+		logPath := filepath.Join(t.TempDir(), "calls.log")
+		t.Setenv("FAKE_ARGS_LOG", logPath)
+		t.Setenv("FAKE_INSPECT_STDOUT", podmanFakeInspectJSON("running"))
+		t.Setenv("FAKE_EXEC_EXIT", "125")
+
+		err := NewPodman(false, "sudo", false, false).Enter(
+			t.Context(),
+			containermanager.EnterOptions{ContainerName: "box", AdditionalFlags: "--user=other", CustomCommand: []string{"sh"}, NoTTY: true, NoWorkDir: true},
+			ui.NewDevNullProgress(),
+			ui.NewPrinter(io.Discard, false),
+		)
+
+		require.Error(t, err)
+		data, readErr := os.ReadFile(logPath)
+		require.NoError(t, readErr)
+		assert.Len(t, strings.Split(strings.TrimSpace(string(data)), "\n"), 1)
+	})
+
+	t.Run("userns flag in additionalFlags still allows fallback", func(t *testing.T) {
+		assert.False(t, additionalFlagsHasUser("--userns=keep-id"))
+		assert.True(t, additionalFlagsHasUser("--user=other"))
+		assert.True(t, additionalFlagsHasUser("--user other"))
+		assert.True(t, additionalFlagsHasUser("-u 1001"))
+		assert.True(t, additionalFlagsHasUser("-u=1001"))
+	})
+}
+
 func installFakePodmanRuntime(t *testing.T) {
 	t.Helper()
 
@@ -802,6 +950,13 @@ case "$cmd" in
     exit "${FAKE_LOGS_EXIT:-0}"
     ;;
   exec)
+    if [ -n "$FAKE_ARGS_LOG" ]; then
+      printf "exec %s\n" "$*" >> "$FAKE_ARGS_LOG"
+    fi
+    if [ -n "$FAKE_EXEC_SCRIPT" ]; then
+      sh -c "$FAKE_EXEC_SCRIPT" -- "$@"
+      exit $?
+    fi
     if [ -n "$FAKE_EXEC_STDERR" ]; then
       printf "%s" "$FAKE_EXEC_STDERR" >&2
     fi

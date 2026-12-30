@@ -599,10 +599,76 @@ func (p *Podman) Enter(
 	}
 
 	if _, err := p.run(ctx, append(command, commandArgs...), runOptions{Interactive: true}); err != nil {
-		return err
+		if p.shouldFallbackToNumericUser(ctx, err, options, user, userEnv, config.UnshareGroups) {
+			numericUser := fmt.Sprintf("%s:%s", userEnv.UserID, userEnv.GroupID)
+			if retryCmd, ok := replaceUserFlag(command, user, numericUser); ok {
+				_, err = p.run(ctx, append(retryCmd, commandArgs...), runOptions{Interactive: true})
+			}
+		}
+		if err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// podmanUserLookupExitCode is the exit status Podman returns when setup fails
+// before starting the container command (including missing /etc/passwd users).
+const podmanUserLookupExitCode = 125
+
+func (p *Podman) shouldFallbackToNumericUser(
+	ctx context.Context,
+	err error,
+	options containermanager.EnterOptions,
+	user string,
+	userEnv *userenv.UserEnvironment,
+	unshareGroups bool,
+) bool {
+	if unshareGroups || additionalFlagsHasUser(options.AdditionalFlags) {
+		return false
+	}
+	if user == "" || userEnv.UserID == "" || userEnv.GroupID == "" {
+		return false
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != podmanUserLookupExitCode {
+		return false
+	}
+	// Interactive runs inherit stderr directly, so probe with a side-effect-free
+	// `true` call to confirm Podman rejected --user rather than retrying a command
+	// that already ran and exited 125.
+	_, probeErr := p.run(ctx, []string{"exec", "--user=" + user, options.ContainerName, "true"}, runOptions{})
+	return probeErr != nil && isPodmanMissingUserError(probeErr)
+}
+
+func isPodmanMissingUserError(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "unable to find user") &&
+		strings.Contains(msg, "no matching entries in passwd file")
+}
+
+func additionalFlagsHasUser(additionalFlags string) bool {
+	for _, field := range strings.Fields(additionalFlags) {
+		if field == "--user" || field == "-u" ||
+			strings.HasPrefix(field, "--user=") || strings.HasPrefix(field, "-u=") {
+			return true
+		}
+	}
+	return false
+}
+
+func replaceUserFlag(args []string, username, fallback string) ([]string, bool) {
+	target := "--user=" + username
+	for i, arg := range args {
+		if arg == target {
+			out := make([]string, len(args))
+			copy(out, args)
+			out[i] = "--user=" + fallback
+			return out, true
+		}
+	}
+	return nil, false
 }
 
 func (p *Podman) ImageExists(ctx context.Context, imageName string) bool {
