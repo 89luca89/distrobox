@@ -207,12 +207,17 @@ func readConfigFile(filePath string) (map[string]string, error) {
 		config[key.Name()] = key.String()
 	}
 
-	// The reference shell uses the config key `distrobox_sudo_program`; map it
-	// onto our `sudo_program` slot so .conf/.distroboxrc files keep working.
-	// Note: .distroboxrc is parsed as INI here, not sourced as shell.
-	if v, ok := config["distrobox_sudo_program"]; ok {
-		if _, has := config["sudo_program"]; !has {
-			config["sudo_program"] = v
+	// Resolve legacy keys before merging files so a user setting can override
+	// a system default. Within one file the canonical spelling takes precedence.
+	for legacy, canonical := range map[string]string{
+		"container_name_default":  "container_name",
+		"container_image_default": "container_image",
+		"distrobox_sudo_program":  "sudo_program",
+	} {
+		if v, ok := config[legacy]; ok {
+			if _, exists := config[canonical]; !exists {
+				config[canonical] = v
+			}
 		}
 	}
 
