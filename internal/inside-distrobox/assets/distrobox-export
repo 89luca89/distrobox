@@ -294,11 +294,24 @@ if [ "${is_sudo}" -ne 0 ]; then
 fi
 
 # Prefix to add to an existing command to work through the container
-container_command_prefix="${DISTROBOX_PATH:-"distrobox"} enter${rootful:+ ${rootful}} -n ${container_name}${enter_flags:+ ${enter_flags}} --${sudo_prefix:+ ${sudo_prefix}} "
+# Quote desktop executable paths containing whitespace, ampersands, or pipes.
+desktop_executable="${DISTROBOX_PATH:-distrobox}"
+case "${desktop_executable}" in
+	*[[:blank:]\&\|]*)
+		desktop_executable="$(printf '%s' "${desktop_executable}" | sed -e 's/\\/\\\\\\\\/g' -e 's/["$`]/\\\\&/g' -e 's/%/%%/g')"
+		desktop_executable="\"${desktop_executable}\""
+		;;
+	*) ;;
+esac
+
+container_command_prefix="${desktop_executable} enter${rootful:+ ${rootful}} -n ${container_name}${enter_flags:+ ${enter_flags}} --${sudo_prefix:+ ${sudo_prefix}} "
 
 if [ -n "${rootful}" ]; then
 	container_command_prefix="env SUDO_ASKPASS=\"${sudo_askpass_path}\" DBX_SUDO_PROGRAM=\"sudo --askpass\" ${container_command_prefix}"
 fi
+
+# Protect the desktop command from interpretation as a sed replacement.
+container_command_prefix="$(printf '%s' "${container_command_prefix}" | sed 's/[\\&|]/\\&/g')"
 
 if [ -z "${exported_app_label}" ]; then
 	exported_app_label=" (on ${container_name})"
@@ -443,7 +456,8 @@ is_application_export()
 #	None
 # Expected global variables:
 #   CONTAINER_ID: id of the current container
-#   container_command_prefix: string to prepend to the command to launch
+#   container_command_prefix: sed replacement for the desktop Exec prefix
+#   desktop_executable: executable token as written in the desktop file
 #   container_name:  string name of this container
 #   exported_app:   string name of the app to export
 #   exported_app_label: string label to use to mark the exported app
@@ -509,10 +523,11 @@ export_application()
 	if [ "${exported_delete}" -ne 0 ]; then
 		desktop_dir="/run/host${host_home}/.local/share/applications"
 		escaped_path="$(printf '%s' "${DISTROBOX_PATH:-distrobox}" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+		escaped_desktop_executable="$(printf '%s' "${desktop_executable}" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
 		escaped_container="$(printf '%s' "${container_name}" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
 		exec_key='^[[:blank:]]*Exec[[:blank:]]*=[[:blank:]]*'
 		rootful_env='(env[[:blank:]]+SUDO_ASKPASS="[^"]*"[[:blank:]]+DBX_SUDO_PROGRAM="[^"]*"[[:blank:]]+)?'
-		modern_exec="(([^[:blank:]\"]*/)?distrobox|\"([^\"]*/)?distrobox\"|\"?${escaped_path}\"?)[[:blank:]]+enter"
+		modern_exec="(([^[:blank:]\"]*/)?distrobox|\"([^\"]*/)?distrobox\"|\"?${escaped_path}\"?|${escaped_desktop_executable})[[:blank:]]+enter"
 		legacy_exec='(([^[:blank:]"]*/)?distrobox-enter|"([^"]*/)?distrobox-enter")'
 		enter_options='([[:blank:]]+(--root|-r|--no-tty|--headless|-T|-H))*'
 		# Only accept options that cannot override the container name.
