@@ -293,9 +293,169 @@ if [ "${is_sudo}" -ne 0 ]; then
 	fi
 fi
 
-escaped_distrobox_path="$(printf '%s' "${DISTROBOX_PATH:-distrobox}" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
-distrobox_enter_pattern="^Exec=(.*[/[:space:]\"])?(distrobox-enter\"?|(distrobox|${escaped_distrobox_path})\"?[[:space:]]+enter)"
-exported_launcher_pattern="${distrobox_enter_pattern}[[:space:]]+.*[[:space:]]--[[:space:]]+[^[:space:]]"
+# Read the next desktop Exec argument without evaluating it.
+next_launcher_arg()
+{
+	launcher_args="${launcher_args#"${launcher_args%%[![:space:]]*}"}"
+	launcher_arg=""
+	launcher_quoted=0
+	[ -n "${launcher_args}" ] || return 1
+	while [ -n "${launcher_args}" ]; do
+		launcher_tail="${launcher_args#?}"
+		launcher_char="${launcher_args%"${launcher_tail}"}"
+		launcher_args="${launcher_tail}"
+		case "${launcher_char}" in
+			'"') launcher_quoted=$((1 - launcher_quoted)) ;;
+			'\')
+				[ -n "${launcher_args}" ] || return 1
+				launcher_tail="${launcher_args#?}"
+				launcher_arg="${launcher_arg}${launcher_args%"${launcher_tail}"}"
+				launcher_args="${launcher_tail}"
+				;;
+			[[:space:]])
+				[ "${launcher_quoted}" -ne 0 ] || return 0
+				launcher_arg="${launcher_arg}${launcher_char}"
+				;;
+			*) launcher_arg="${launcher_arg}${launcher_char}" ;;
+		esac
+	done
+	[ "${launcher_quoted}" -eq 0 ]
+}
+
+# Consume the launcher and its global options, leaving the enter arguments.
+distrobox_launcher()
+{
+	launcher_container=""
+	next_launcher_arg || return 1
+	if [ "${launcher_arg}" != "${DISTROBOX_PATH:-distrobox}" ] && [ "${launcher_arg##*/}" = "env" ]; then
+		# Options precede assignments. The assignments may supply the default box.
+		while next_launcher_arg; do
+			case "${launcher_arg}" in
+				--)
+					next_launcher_arg || return 1
+					break
+					;;
+				-u | --unset | -C | --chdir) next_launcher_arg || return 1 ;;
+				- | -i | --ignore-environment | -u?* | --unset=* | -C?* | --chdir=*) ;;
+				*) break ;;
+			esac
+		done
+		while :; do
+			case "${launcher_arg}" in
+				DBX_CONTAINER_NAME=*) launcher_container="${launcher_arg#*=}" ;;
+				*=*) ;;
+				*) break ;;
+			esac
+			next_launcher_arg || return 1
+		done
+	fi
+	case "${launcher_arg##*/}" in
+		distrobox-enter) return 0 ;;
+		distrobox) ;;
+		*) [ "${launcher_arg}" = "${DISTROBOX_PATH:-distrobox}" ] || return 1 ;;
+	esac
+	while next_launcher_arg; do
+		case "${launcher_arg}" in
+			enter) return 0 ;;
+			-v | --verbose | -v=true | -v=false | --verbose=true | --verbose=false | --sudo-command=*) ;;
+			--sudo-command) next_launcher_arg || return 1 ;;
+			*) return 1 ;;
+		esac
+	done
+	return 1
+}
+
+launcher_app_from_container()
+{
+	while next_launcher_arg; do
+		case "${launcher_arg}" in
+			-n | --name)
+				next_launcher_arg || return 1
+				launcher_container="${launcher_arg}"
+				;;
+			-n=* | --name=*) launcher_container="${launcher_arg#*=}" ;;
+			-a | --additional-flags | --sudo-command) next_launcher_arg || return 1 ;;
+			--)
+				if [ -z "${launcher_container}" ]; then
+					next_launcher_arg || return 1
+					launcher_container="${launcher_arg}"
+				fi
+				[ "${launcher_container}" = "${container_name}" ] && next_launcher_arg && [ -n "${launcher_arg}" ]
+				return "$?"
+				;;
+			-e | --exec)
+				if [ -n "${launcher_container}" ]; then
+					[ "${launcher_container}" = "${container_name}" ] && next_launcher_arg && [ -n "${launcher_arg}" ]
+					return "$?"
+				fi
+				;;
+			-a=* | --additional-flags=* | --sudo-command=*) ;;
+			-*)
+				launcher_flag="${launcher_arg%=true}"
+				case "${launcher_flag%=false}" in
+					-[rcydTHve] | -nw | --root | --clean-path | --yes | --dry-run | --headless | --no-tty | --verbose | --no-workdir | --exec) ;;
+					*) return 1 ;;
+				esac
+				;;
+			*)
+				if [ -n "${launcher_container}" ]; then
+					[ "${launcher_container}" = "${container_name}" ] && [ -n "${launcher_arg}" ]
+					return "$?"
+				fi
+				launcher_container="${launcher_arg}"
+				;;
+		esac
+	done
+	return 1
+}
+
+# Export and deletion skip all Distrobox launchers. Listing needs a payload
+# for this exact container in the main desktop entry.
+filter_desktop_launchers()
+{
+	while IFS= read -r launcher_file; do
+		[ -r "${launcher_file}" ] || continue
+		launcher_found=0
+		launcher_main_entry=0
+		while IFS= read -r launcher_line || [ -n "${launcher_line}" ]; do
+			launcher_line="${launcher_line#"${launcher_line%%[![:blank:]]*}"}"
+			case "${launcher_line}" in
+				'['*)
+					launcher_section="${launcher_line%"${launcher_line##*[![:space:]]}"}"
+					launcher_main_entry=0
+					if [ "${launcher_section}" = '[Desktop Entry]' ]; then
+						launcher_main_entry=1
+					fi
+					;;
+				Exec=* | Exec[[:blank:]]*=*)
+					launcher_key="${launcher_line%%=*}"
+					[ "${launcher_key%"${launcher_key##*[![:blank:]]}"}" = "Exec" ] || continue
+					launcher_args="${launcher_line#*=}"
+					if [ "$1" = "candidates" ]; then
+						case "${launcher_args}" in
+							# Preserve the existing exclusion for wrappers around the active executable.
+							*"${DISTROBOX_PATH:-distrobox}"*enter*)
+								launcher_found=1
+								break
+								;;
+						esac
+						if distrobox_launcher; then
+							launcher_found=1
+							break
+						fi
+					elif [ "${launcher_main_entry}" -eq 1 ] && distrobox_launcher && launcher_app_from_container; then
+						launcher_found=1
+						break
+					fi
+					;;
+			esac
+		done < "${launcher_file}"
+		if { [ "$1" = "candidates" ] && [ "${launcher_found}" -eq 0 ]; } ||
+			{ [ "$1" = "apps" ] && [ "${launcher_found}" -eq 1 ]; }; then
+			printf "%s¤" "${launcher_file}"
+		fi
+	done
+}
 
 # Prefix to add to an existing command to work through the container
 container_command_prefix="${DISTROBOX_PATH:-"distrobox"} enter${rootful:+ ${rootful}} -n ${container_name}${enter_flags:+ ${enter_flags}} --${sudo_prefix:+ ${sudo_prefix}} "
@@ -477,9 +637,8 @@ export_application()
 		desktop_files=$(
 			# shellcheck disable=SC2086
 			find ${canon_dirs} -type f -print -o -type l -print | sed 's/./\\&/g' |
-				xargs -I{} grep -l -e "Exec=.*${exported_app}.*" -e "Name=.*${exported_app}.*" "{}" | sed 's/./\\&/g' |
-				xargs -I{} grep -EL -e "${distrobox_enter_pattern}([[:space:]]|$)" "{}" | sed 's/./\\&/g' |
-				xargs -I{} printf "%s¤" "{}"
+				xargs -I{} grep -l -e "Exec=.*${exported_app}.*" -e "Name=.*${exported_app}.*" "{}" |
+				filter_desktop_launchers candidates
 		)
 	fi
 
@@ -641,13 +800,11 @@ export_application()
 list_exported_applications()
 {
 	# In this phase we search for applications exported.
-	# First find command will grep through all files in the canonical directories
-	# and only list files that contain the $DISTROBOX_PATH.
+	# Classify the main Exec entry and match its container argument literally.
 	desktop_files=$(
 		# shellcheck disable=SC2086
-		find "/run/host${host_home}/.local/share/applications" -type f -print -o -type l -print 2> /dev/null | sed 's/./\\&/g' |
-			xargs -I{} grep -El -e "${exported_launcher_pattern}" "{}" | sed 's/./\\&/g' |
-			xargs -I{} printf "%s¤" "{}"
+		find "/run/host${host_home}/.local/share/applications" -type f -print -o -type l -print 2> /dev/null |
+			filter_desktop_launchers apps
 	)
 
 	# Then we try to pretty print them.
@@ -658,10 +815,7 @@ list_exported_applications()
 		fi
 		# Get app name, and remove label
 		name="$(grep -Eo 'Name=.*' "${i}" | head -n 1 | cut -d'=' -f2- | sed 's|(.*)||g')"
-		# Print only stuff we exported from this box!
-		if echo "${i}" | grep -q "${CONTAINER_ID}"; then
-			printf "%-20s | %-30s\n" "${name}" "${i}"
-		fi
+		printf "%-20s | %-30s\n" "${name}" "${i}"
 	done
 	unset IFS
 }
