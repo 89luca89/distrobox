@@ -21,6 +21,7 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -76,7 +77,7 @@ func rmAction(ctx context.Context, cmd *cli.Command, cfg *config.Values) error {
 
 	names := cmd.Args().Slice()
 	if len(names) == 0 && !cmd.Bool("all") {
-		names = []string{cfg.DefaultContainerName}
+		names = []string{cmp.Or(cfg.ContainerName, cfg.DefaultContainerName)}
 	}
 
 	options := commands.RmOptions{
