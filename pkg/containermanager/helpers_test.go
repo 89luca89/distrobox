@@ -62,6 +62,8 @@ func TestFilterEnvVars(t *testing.T) {
 	}
 	t.Setenv("DBX_TEST_KEEP", "keep")
 	t.Setenv("DBX_TEST_BAD", "has$dollar") // '$' -> excluded
+	t.Setenv("QT_PLUGIN_PATH", "/usr/lib/qt6/plugins")
+	t.Setenv("QT_QPA_PLATFORM", "wayland")
 
 	has := func(prefix string) bool {
 		for _, e := range containermanager.FilterEnvVars() {
@@ -73,8 +75,10 @@ func TestFilterEnvVars(t *testing.T) {
 	}
 
 	assert.True(t, has("DBX_TEST_KEEP="))
+	assert.True(t, has("QT_QPA_PLATFORM=wayland"))
 	for _, dropped := range []string{
 		"HOME=", "PATH=", "SHELL=", "HOSTNAME=", "XDG_SEAT=", "XDG_CONFIG_DIRS=", "_UNDERSCORE=", "DBX_TEST_BAD=",
+		"QT_PLUGIN_PATH=",
 	} {
 		assert.False(t, has(dropped), dropped)
 	}
