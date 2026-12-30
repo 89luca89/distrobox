@@ -415,6 +415,24 @@ export_binary()
 	return 3
 }
 
+# is_application_export checks the host launcher's main Exec entry.
+#
+# Arguments:
+#   $1: host desktop file
+#   $2: pattern for application commands exported by this container
+# Expected global variables:
+#   None
+# Expected env variables:
+#   None
+# Outputs:
+#   Returns 0 if the file is a matching application export.
+is_application_export()
+{
+	[ -f "$1" ] &&
+		sed -n '/^[[:blank:]]*\[Desktop Entry\][[:space:]]*$/,/^[[:blank:]]*\[/p' "$1" |
+		grep -Eq "$2"
+}
+
 # export_application will export input graphical application to the host.
 # the following function will scan the distrobox for desktop and icon files for
 # the selected application. It will then put the needed icons in the host's icons
@@ -487,6 +505,53 @@ export_application()
 		return 127
 	fi
 
+	# Resolve and validate the files to remove before touching their icons.
+	if [ "${exported_delete}" -ne 0 ]; then
+		desktop_dir="/run/host${host_home}/.local/share/applications"
+		escaped_path="$(printf '%s' "${DISTROBOX_PATH:-distrobox}" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+		escaped_container="$(printf '%s' "${container_name}" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+		exec_key='^[[:blank:]]*Exec[[:blank:]]*=[[:blank:]]*'
+		rootful_env='(env[[:blank:]]+SUDO_ASKPASS="[^"]*"[[:blank:]]+DBX_SUDO_PROGRAM="[^"]*"[[:blank:]]+)?'
+		modern_exec="(([^[:blank:]\"]*/)?distrobox|\"([^\"]*/)?distrobox\"|\"?${escaped_path}\"?)[[:blank:]]+enter"
+		legacy_exec='(([^[:blank:]"]*/)?distrobox-enter|"([^"]*/)?distrobox-enter")'
+		enter_options='([[:blank:]]+(--root|-r|--no-tty|--headless|-T|-H))*'
+		# Only accept options that cannot override the container name.
+		option_value='("([^"\\]|\\.)*"|[^[:blank:]"]+)'
+		value_option="(-a|--additional-flags|--sudo-command)(=|[[:blank:]]+)${option_value}"
+		bool_option='(-[rcydTHv]|-nw|--(root|clean-path|yes|dry-run|headless|no-tty|verbose|no-workdir))(=(true|false))?'
+		app_command='[[:blank:]]+.*[^[:space:]]'
+		export_pattern="${exec_key}${rootful_env}(${modern_exec}|${legacy_exec})${enter_options}[[:blank:]]+(-n|--name)[[:blank:]]+${escaped_container}([[:blank:]]+(${value_option}|${bool_option}))*[[:blank:]]+(--|-e|--exec)${app_command}"
+
+		delete_targets=""
+		delete_sources=""
+		IFS="¤"
+		for desktop_file in ${desktop_files}; do
+			[ -n "${desktop_file}" ] || continue
+			desktop_name="${desktop_file##*/}"
+			original_target="${desktop_dir}/${desktop_name}"
+			export_target="${desktop_dir}/${container_name}-${desktop_name}"
+
+			# An already-exported file may be supplied directly. A matching
+			# basename alone does not identify that file on the host.
+			# shellcheck disable=SC3013 # -ef is supported by dash, bash and busybox sh
+			if [ "${desktop_file}" -ef "${original_target}" ] &&
+				is_application_export "${original_target}" "${export_pattern}"; then
+				export_target="${original_target}"
+			elif ! is_application_export "${export_target}" "${export_pattern}"; then
+				continue
+			fi
+
+			delete_targets="${delete_targets}${export_target}¤"
+			delete_sources="${delete_sources}${desktop_file}¤"
+		done
+		unset IFS
+		if [ -z "${delete_targets}" ]; then
+			printf 'No exported application matching %s was found for %s.\n' "${exported_app}" "${container_name}"
+			return 0
+		fi
+		desktop_files="${delete_sources}"
+	fi
+
 	# Find icons by using the Icon= specification. If it's only a name, we'll
 	# search for the file, if it's already a path, just grab it.
 	icon_files=""
@@ -554,6 +619,11 @@ export_application()
 		fi
 	done
 
+	# Use the validated host paths for deletion.
+	if [ "${exported_delete}" -ne 0 ]; then
+		desktop_files="${delete_targets}"
+	fi
+
 	# create desktop files for the distrobox
 	IFS="¤"
 	for desktop_file in ${desktop_files}; do
@@ -561,16 +631,13 @@ export_application()
 			continue
 		fi
 
-		desktop_original_file="$(basename "${desktop_file}")"
-		desktop_home_file="${container_name}-$(basename "${desktop_file}")"
-
-		# check if we're exporting or deleting
 		if [ "${exported_delete}" -ne 0 ]; then
-			rm -f "/run/host${host_home}/.local/share/applications/${desktop_original_file}"
-			rm -f "/run/host${host_home}/.local/share/applications/${desktop_home_file}"
-			# we're done, go to next
+			rm -f -- "${desktop_file}"
 			continue
 		fi
+
+		desktop_original_file="$(basename "${desktop_file}")"
+		desktop_home_file="${container_name}-${desktop_original_file}"
 
 		# Add command_prefix
 		# Add extra flags
