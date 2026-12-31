@@ -599,6 +599,14 @@ func (p *Podman) Enter(
 	}
 
 	if _, err := p.run(ctx, append(command, commandArgs...), runOptions{Interactive: true}); err != nil {
+		// podman exec exited with the status of the command it ran (or with its
+		// own 125/126/127). Keep that status, so that enter and ephemeral can
+		// exit with it.
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return &containermanager.ExitError{Err: exitErr}
+		}
+
 		return err
 	}
 

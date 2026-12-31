@@ -47,13 +47,14 @@ type spyContainerManager struct {
 	mu           sync.Mutex
 	calls        []containermanager.EnterOptions
 	existsResult bool
+	enterErr     error
 }
 
 func (s *spyContainerManager) Enter(_ context.Context, opts containermanager.EnterOptions, _ *ui.Progress, _ *ui.Printer) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, opts)
-	return nil
+	return s.enterErr
 }
 
 // The remaining methods are stubs to satisfy containermanager.ContainerManager.

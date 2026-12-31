@@ -159,6 +159,9 @@ if fout="$(dbx create --yes --no-entry --image "${IMAGE}" --name "${fbox}" \
 	eq "create --additional-flags forwards --env" "$(enter_out "${fbox}" printenv CREATEVAR)" "cval"
 	eq "enter --additional-flags forwards --env" \
 		"$(dbx enter --name "${fbox}" --additional-flags '--env ENTERVAR=eval' -- printenv ENTERVAR < /dev/null 2> /dev/null | tr -d '\r\000\n')" "eval"
+	rc=0
+	dbx enter --name "${fbox}" -- sh -c 'exit 42' < /dev/null > /dev/null 2>&1 || rc=$?
+	eq "enter returns the command's exit status" "${rc}" "42"
 	hm="${HOME}/.dbx-cmd-home-$$"
 	: > "${hm}"
 	ok 'host $HOME is shared into the box' dbx enter --name "${fbox}" -- test -f "${hm}"
