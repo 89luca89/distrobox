@@ -23,6 +23,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -99,4 +100,35 @@ func TestCreateCommand_Execute_AdditionalFlagsAcrossMultipleEntries(t *testing.T
 	require.Len(t, mock.Spy.Create, 1)
 	opts := mock.Spy.Create[0][0].(containermanager.CreateOptions)
 	assert.Equal(t, []string{"--a", "--b", "--c=1", "--d", "--e"}, opts.AdditionalFlags)
+}
+
+func TestCreateCommand_UnsharedHostnameWithGeneratedName(t *testing.T) {
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
+
+	cmd := newTestCreateCommand(&testutil.MockContainerManager{})
+	for _, image := range []string{"alpine:3.22", strings.Repeat("a", 64)} {
+		result, err := cmd.Execute(t.Context(), commands.CreateOptions{
+			ContainerImage: image,
+			UnshareNetNs:   true,
+			DryRun:         true,
+		})
+		require.NoError(t, err)
+
+		want := result.ContainerName + "." + hostname
+		if len(want) > 64 {
+			want = hostname
+		}
+		assert.Equal(t, want, result.ContainerHostname)
+	}
+}
+
+func TestCreateCommand_UnsharedHostnameTooLongWithExplicitName(t *testing.T) {
+	cmd := newTestCreateCommand(&testutil.MockContainerManager{})
+	_, err := cmd.Execute(t.Context(), commands.CreateOptions{
+		ContainerName: strings.Repeat("a", 64),
+		UnshareNetNs:  true,
+		DryRun:        true,
+	})
+	require.ErrorIs(t, err, commands.ErrHostnameTooLong)
 }

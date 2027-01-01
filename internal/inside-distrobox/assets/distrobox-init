@@ -888,7 +888,7 @@ setup_apt()
 		lsof
 		man-db
 		manpages
-		mtr
+		mtr-tiny
 		ncurses-base
 		openssh-client
 		passwd
@@ -1959,12 +1959,11 @@ if [ "${init}" -eq 0 ] && ! command -v xdg-open; then
 	ln -sf /usr/bin/distrobox-host-exec /usr/local/bin/xdg-open
 fi
 
-# If flatpak is not present, do a link of it. This is handy to handle opening of
-# links, files and apps from inside the container into the host.
-# Note: we're using /usr/bin instead of /usr/local/bin because xdg-open will read
-# the desktopfile, which will contain an absolute path of /usr/bin/flatpak
-if ! command -v flatpak; then
-	ln -sf /usr/bin/distrobox-host-exec /usr/bin/flatpak
+# Host desktop files can invoke /usr/bin/flatpak by absolute path via xdg-open.
+# Leave that path free for the guest package manager when the host lacks Flatpak.
+if [ -x /run/host/usr/bin/flatpak ] && ! command -v flatpak > /dev/null 2>&1 &&
+	[ ! -e /usr/bin/flatpak ] && [ ! -L /usr/bin/flatpak ]; then
+	ln -s /usr/bin/distrobox-host-exec /usr/bin/flatpak
 fi
 
 ###############################################################################
@@ -1997,7 +1996,7 @@ printf "distrobox: Setting up devpts mounts...\n"
 
 # First we need to ensure we have a tty group to assign /dev/pts to
 if ! grep -q tty /etc/group; then
-	printf "%s" 'tty:x:5:' >> /etc/group
+	printf "%s\n" 'tty:x:5:' >> /etc/group
 fi
 
 # Instantiate a new /dev/pts mount, this will ensure pseudoterminals are container-scoped
@@ -2037,8 +2036,13 @@ printf "distrobox: Setting up read-write mounts...\n"
 
 # On some ostree systems, home is in /var/home, but most of the software expects
 # it to be in /home. In the hosts systems this is fixed by using a symlink.
-# Do something similar here with a bind mount.
-if [ -e "/var/home/${container_user_name}" ]; then
+# Do something similar here with a bind mount, unless the user's home in /home
+# already refers to the same directory as /var/home/USER (e.g. /home is a
+# symlink to /var/home, or /home/USER is a symlink to /var/home/USER). Compare
+# the actual objects rather than /home itself: /home may point elsewhere
+# (e.g. /data/home), in which case the bind mount is still needed.
+# shellcheck disable=SC3013 # -ef is supported by dash, bash and busybox sh
+if [ -e "/var/home/${container_user_name}" ] && ! [ "/home/${container_user_name}" -ef "/var/home/${container_user_name}" ]; then
 	if ! mount_bind "/run/host/var/home/${container_user_name}" "/home/${container_user_name}"; then
 		printf "Warning: Cannot bind mount %s to /run/host%s\n" "/var/home" "/home"
 	fi
@@ -2371,20 +2375,20 @@ test -z "\${DBUS_SESSION_BUS_ADDRESS:-}" && export DBUS_SESSION_BUS_ADDRESS="uni
 # Ensure we have these two variables from the host, so that graphical apps
 # also work in case we use a login session
 if [ -z "\$XAUTHORITY" ]; then
-    export XAUTHORITY="\$(host-spawn sh -c "printf "%s" \\\$XAUTHORITY")"
+    export XAUTHORITY="\$(host-spawn sh -c "printf "%s" \\\$XAUTHORITY" < /dev/null)"
     # if the variable is still empty, unset it, because empty it could be harmful
     [ -z "\$XAUTHORITY" ] && unset XAUTHORITY
 fi
 if [ -z "\$XAUTHLOCALHOSTNAME" ]; then
-    export XAUTHLOCALHOSTNAME="\$(host-spawn sh -c "printf "%s" \\\$XAUTHLOCALHOSTNAME")"
+    export XAUTHLOCALHOSTNAME="\$(host-spawn sh -c "printf "%s" \\\$XAUTHLOCALHOSTNAME" < /dev/null)"
     [ -z "\$XAUTHLOCALHOSTNAME" ] && unset XAUTHLOCALHOSTNAME
 fi
 if [ -z "\$WAYLAND_DISPLAY" ]; then
-    export WAYLAND_DISPLAY="\$(host-spawn sh -c "printf "%s" \\\$WAYLAND_DISPLAY")"
+    export WAYLAND_DISPLAY="\$(host-spawn sh -c "printf "%s" \\\$WAYLAND_DISPLAY" < /dev/null)"
     [ -z "\$WAYLAND_DISPLAY" ] && unset WAYLAND_DISPLAY
 fi
 if [ -z "\$DISPLAY" ]; then
-    export DISPLAY="\$(host-spawn sh -c "printf "%s" \\\$DISPLAY")"
+    export DISPLAY="\$(host-spawn sh -c "printf "%s" \\\$DISPLAY" < /dev/null)"
     [ -z "\$DISPLAY" ] && unset DISPLAY
 fi
 
@@ -2422,20 +2426,20 @@ if status --is-interactive
 	# Ensure we have these two variables from the host, so that graphical apps
 	# also work in case we use a login session
 	if test -z \$XAUTHORITY
-		set -gx XAUTHORITY (host-spawn sh -c "printf "%s" \\\$XAUTHORITY")
+		set -gx XAUTHORITY (host-spawn sh -c "printf "%s" \\\$XAUTHORITY" < /dev/null)
 		# if the variable is still empty, unset it, because empty it could be harmful
 		test -z \$XAUTHORITY ; and set -e XAUTHORITY
 	end
 	if test -z \$XAUTHLOCALHOSTNAME
-		set -gx XAUTHLOCALHOSTNAME (host-spawn sh -c "printf "%s" \\\$XAUTHLOCALHOSTNAME")
+		set -gx XAUTHLOCALHOSTNAME (host-spawn sh -c "printf "%s" \\\$XAUTHLOCALHOSTNAME" < /dev/null)
 		test -z \$XAUTHLOCALHOSTNAME ; and set -e XAUTHLOCALHOSTNAME
 	end
 	if test -z \$WAYLAND_DISPLAY
-		set -gx WAYLAND_DISPLAY (host-spawn sh -c "printf "%s" \\\$WAYLAND_DISPLAY")
+		set -gx WAYLAND_DISPLAY (host-spawn sh -c "printf "%s" \\\$WAYLAND_DISPLAY" < /dev/null)
 		test -z \$WAYLAND_DISPLAY ; and set -e WAYLAND_DISPLAY
 	end
 	if test -z \$DISPLAY
-		set -gx DISPLAY (host-spawn sh -c "printf "%s" \\\$DISPLAY")
+		set -gx DISPLAY (host-spawn sh -c "printf "%s" \\\$DISPLAY" < /dev/null)
 		test -z \$DISPLAY ; and set -e DISPLAY
 	end
 

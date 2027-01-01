@@ -371,7 +371,8 @@ func FilterEnvVars() []string {
 		"HOME",
 		"PATH",
 		"PROFILEREAD",
-		"PWD", // host PWD is replaced by --env=PWD=<workdir>
+		"PWD",            // host PWD is replaced by --env=PWD=<workdir>
+		"QT_PLUGIN_PATH", // host Qt plugins do not match the container's Qt
 		"SHELL",
 		"XDG_SEAT",
 		"XDG_VTNR",

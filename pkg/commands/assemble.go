@@ -20,6 +20,7 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -174,7 +175,8 @@ func (ac *AssembleCommand) createItem(ctx context.Context, item manifest.Item, d
 		AdditionalPackages:      item.AdditionalPackages,
 		ContainerPreInitHook:    ac.joinHooks(item.PreInitHooks),
 		ContainerInitHook:       ac.joinHooks(item.InitHooks),
-		ContainerUserCustomHome: item.Home,
+		ContainerUserCustomHome: cmp.Or(item.Home, ac.cfg.ContainerCustomHome),
+		ContainerHomePrefix:     ac.cfg.ContainerHomePrefix,
 		Init:                    item.Init,
 		Nvidia:                  item.Nvidia,
 		GenerateEntry:           item.Entry,

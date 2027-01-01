@@ -27,6 +27,8 @@ import (
 	"strings"
 
 	"gopkg.in/ini.v1"
+
+	"github.com/89luca89/distrobox/internal/executable"
 )
 
 type Values struct {
@@ -139,6 +141,16 @@ func toBool(value string) bool {
 	}
 }
 
+// UserConfigDir returns the user's distrobox configuration directory,
+// ${XDG_CONFIG_HOME:-$HOME/.config}/distrobox.
+func UserConfigDir() string {
+	xdgConfigHome := os.Getenv("XDG_CONFIG_HOME")
+	if xdgConfigHome == "" {
+		xdgConfigHome = filepath.Join(os.Getenv("HOME"), ".config")
+	}
+	return filepath.Join(xdgConfigHome, "distrobox")
+}
+
 // getConfigFilePaths returns a list of configuration file paths in order of priority.
 func getConfigFilePaths() ([]string, error) {
 	execPath, err := os.Executable()
@@ -152,11 +164,6 @@ func getConfigFilePaths() ([]string, error) {
 	}
 
 	selfDir := filepath.Dir(execPath)
-
-	xdgConfigHome := os.Getenv("XDG_CONFIG_HOME")
-	if xdgConfigHome == "" {
-		xdgConfigHome = filepath.Join(os.Getenv("HOME"), ".config")
-	}
 
 	home := os.Getenv("HOME")
 
@@ -173,7 +180,7 @@ func getConfigFilePaths() ([]string, error) {
 		"/usr/etc/distrobox/distrobox.conf",
 		"/usr/local/share/distrobox/distrobox.conf",
 		"/etc/distrobox/distrobox.conf",
-		filepath.Join(xdgConfigHome, "distrobox", "distrobox.conf"),
+		filepath.Join(UserConfigDir(), "distrobox.conf"),
 		filepath.Join(home, ".distroboxrc"),
 	}, nil
 }
@@ -200,12 +207,17 @@ func readConfigFile(filePath string) (map[string]string, error) {
 		config[key.Name()] = key.String()
 	}
 
-	// The reference shell uses the config key `distrobox_sudo_program`; map it
-	// onto our `sudo_program` slot so .conf/.distroboxrc files keep working.
-	// Note: .distroboxrc is parsed as INI here, not sourced as shell.
-	if v, ok := config["distrobox_sudo_program"]; ok {
-		if _, has := config["sudo_program"]; !has {
-			config["sudo_program"] = v
+	// Resolve legacy keys before merging files so a user setting can override
+	// a system default. Within one file the canonical spelling takes precedence.
+	for legacy, canonical := range map[string]string{
+		"container_name_default":  "container_name",
+		"container_image_default": "container_image",
+		"distrobox_sudo_program":  "sudo_program",
+	} {
+		if v, ok := config[legacy]; ok {
+			if _, exists := config[canonical]; !exists {
+				config[canonical] = v
+			}
 		}
 	}
 
@@ -276,7 +288,7 @@ func resolveScriptsDir() string {
 	}
 
 	// then check the path where main distrobox is installed
-	if exe, err := os.Executable(); err == nil {
+	if exe, err := executable.Path(); err == nil {
 		return filepath.Dir(exe)
 	}
 
