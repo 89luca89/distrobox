@@ -303,3 +303,35 @@ func TestGenerateEntryCommand_DeleteNonExistentNoError(t *testing.T) {
 	})
 	require.NoError(t, err)
 }
+
+func TestGenerateEntryCommand_RefusesNonExistentDefaultContainer(t *testing.T) {
+	tempDir := t.TempDir()
+	mock := &testutil.MockContainerManager{}
+	listCmd := commands.NewListCommand(&config.Values{}, mock)
+	cmd := commands.NewGenerateEntryCommand(&config.Values{}, listCmd)
+
+	err := cmd.Execute(context.Background(), &commands.GenerateEntryOptions{
+		DesktopEntryBaseDir: tempDir,
+		DistroboxPath:       "/usr/bin/distrobox",
+	})
+	require.ErrorContains(t, err, "cannot find container my-distrobox")
+	assert.NoFileExists(t, filepath.Join(tempDir, "applications", "my-distrobox.desktop"))
+}
+
+func TestGenerateEntryCommand_DeletesEntryForNonExistentDefaultContainer(t *testing.T) {
+	tempDir := t.TempDir()
+	path := filepath.Join(tempDir, "applications", "my-distrobox.desktop")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(t, os.WriteFile(path, []byte("[Desktop Entry]\n"), 0o644))
+
+	mock := &testutil.MockContainerManager{}
+	listCmd := commands.NewListCommand(&config.Values{}, mock)
+	cmd := commands.NewGenerateEntryCommand(&config.Values{}, listCmd)
+
+	err := cmd.Execute(context.Background(), &commands.GenerateEntryOptions{
+		Delete:              true,
+		DesktopEntryBaseDir: tempDir,
+	})
+	require.NoError(t, err)
+	assert.NoFileExists(t, path)
+}
