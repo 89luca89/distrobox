@@ -17,7 +17,7 @@
 // You should have received a copy of the GNU General Public License
 // along with distrobox; if not, see <http://www.gnu.org/licenses/>.
 
-package commands
+package desktopentry_test
 
 import (
 	"context"
@@ -28,18 +28,18 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/89luca89/distrobox/pkg/desktopentry"
 )
 
-func newIconTestCmd(fetch func(context.Context, string, string) error) *GenerateEntryCommand {
-	c := NewGenerateEntryCommand(nil, nil)
-	if fetch != nil {
-		c.fetchIcon = fetch
-	}
-	return c
+type fetchFunc func(context.Context, string, string) error
+
+func (f fetchFunc) resolve(ctx context.Context, icon, hint, dir string) string {
+	return desktopentry.ResolveIcon(ctx, icon, hint, dir, f)
 }
 
 // fakeIconWriter simulates a successful download by writing bytes to dest.
-func fakeIconWriter(t *testing.T) func(context.Context, string, string) error {
+func fakeIconWriter(t *testing.T) fetchFunc {
 	t.Helper()
 	return func(_ context.Context, _ string, dest string) error {
 		if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
@@ -50,15 +50,18 @@ func fakeIconWriter(t *testing.T) func(context.Context, string, string) error {
 }
 
 func TestResolveIcon_ExplicitIconPassthrough(t *testing.T) {
-	c := newIconTestCmd(nil)
-	got := c.resolveIcon(context.Background(), "custom-url", "fedora", t.TempDir())
+	var fetch fetchFunc = func(_ context.Context, _ string, _ string) error {
+		t.Fatal("must not download for an explicit icon")
+		return nil
+	}
+	got := fetch.resolve(context.Background(), "custom-url", "fedora", t.TempDir())
 	assert.Equal(t, "custom-url", got)
 }
 
 func TestResolveIcon_AutoDownloadsDistroIconOnce(t *testing.T) {
 	dir := t.TempDir()
 	calls := 0
-	c := newIconTestCmd(func(_ context.Context, _ string, dest string) error {
+	fetch := fetchFunc(func(_ context.Context, _ string, dest string) error {
 		calls++
 		require.NoError(t, os.MkdirAll(filepath.Dir(dest), 0o750))
 		return os.WriteFile(dest, []byte("png"), 0o644)
@@ -66,25 +69,25 @@ func TestResolveIcon_AutoDownloadsDistroIconOnce(t *testing.T) {
 
 	want := filepath.Join(dir, "distrobox", "fedora-distrobox.png")
 
-	got := c.resolveIcon(context.Background(), "auto", "fedora-39", dir)
+	got := fetch.resolve(context.Background(), "auto", "fedora-39", dir)
 	assert.Equal(t, want, got)
 	assert.FileExists(t, want)
 	assert.Equal(t, 1, calls)
 
 	// Second resolution is a cache hit: no second download.
-	got2 := c.resolveIcon(context.Background(), "auto", "fedora-39", dir)
+	got2 := fetch.resolve(context.Background(), "auto", "fedora-39", dir)
 	assert.Equal(t, want, got2)
 	assert.Equal(t, 1, calls, "cached icon must not be re-downloaded")
 }
 
 func TestResolveIcon_DownloadFailureFallsBackWithoutClobber(t *testing.T) {
 	dir := t.TempDir()
-	c := newIconTestCmd(func(_ context.Context, _ string, _ string) error {
+	fetch := fetchFunc(func(_ context.Context, _ string, _ string) error {
 		return errors.New("offline")
 	})
 
-	got := c.resolveIcon(context.Background(), "auto", "ubuntu-22", dir)
-	assert.Equal(t, fallbackIconName, got)
+	got := fetch.resolve(context.Background(), "auto", "ubuntu-22", dir)
+	assert.Equal(t, desktopentry.FallbackIconName, got)
 	assert.NoFileExists(t, filepath.Join(dir, "distrobox", "ubuntu-distrobox.png"))
 }
 
@@ -94,32 +97,44 @@ func TestResolveIcon_CacheHitReusedOffline(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(cached), 0o750))
 	require.NoError(t, os.WriteFile(cached, []byte("png"), 0o644))
 
-	c := newIconTestCmd(func(_ context.Context, _ string, _ string) error {
+	fetch := fetchFunc(func(_ context.Context, _ string, _ string) error {
 		t.Fatal("must not download when a cached icon exists")
 		return nil
 	})
 
-	got := c.resolveIcon(context.Background(), "auto", "docker.io/library/archlinux:latest", dir)
+	got := fetch.resolve(context.Background(), "auto", "docker.io/library/archlinux:latest", dir)
 	assert.Equal(t, cached, got)
 }
 
 func TestResolveIcon_UnknownDistroUsesFallback(t *testing.T) {
-	c := newIconTestCmd(func(_ context.Context, _ string, _ string) error {
+	fetch := fetchFunc(func(_ context.Context, _ string, _ string) error {
 		t.Fatal("must not download for an unknown distro")
 		return nil
 	})
 
-	assert.Equal(t, fallbackIconName, c.resolveIcon(context.Background(), "auto", "unknown-distro", t.TempDir()))
-	assert.Equal(t, fallbackIconName, c.resolveIcon(context.Background(), "auto", "", t.TempDir()))
+	assert.Equal(t, desktopentry.FallbackIconName,
+		fetch.resolve(context.Background(), "auto", "unknown-distro", t.TempDir()))
+	assert.Equal(t, desktopentry.FallbackIconName,
+		fetch.resolve(context.Background(), "auto", "", t.TempDir()))
 }
 
 func TestResolveIcon_AutoDetectsCaseInsensitiveAndSpecific(t *testing.T) {
 	dir := t.TempDir()
-	c := newIconTestCmd(fakeIconWriter(t))
+	fetch := fakeIconWriter(t)
 
 	assert.Equal(t, filepath.Join(dir, "distrobox", "fedora-distrobox.png"),
-		c.resolveIcon(context.Background(), "auto", "Fedora-Toolbox", dir))
+		fetch.resolve(context.Background(), "auto", "Fedora-Toolbox", dir))
 	// opensuse-tumbleweed must match the specific variant, not a generic miss.
 	assert.Equal(t, filepath.Join(dir, "distrobox", "opensuse-distrobox.png"),
-		c.resolveIcon(context.Background(), "auto", "registry.opensuse.org/opensuse/tumbleweed:latest", dir))
+		fetch.resolve(context.Background(), "auto", "registry.opensuse.org/opensuse/tumbleweed:latest", dir))
+}
+
+func TestResolveIcon_NilFetcherFallsBackOnNetworkError(t *testing.T) {
+	// A nil fetcher defaults to DownloadIcon; an unresolvable host must fail
+	// gracefully and return the fallback rather than panicking.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	got := desktopentry.ResolveIcon(ctx, "auto", "fedora", t.TempDir(), nil)
+	assert.Equal(t, desktopentry.FallbackIconName, got)
 }
