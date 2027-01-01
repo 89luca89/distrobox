@@ -55,6 +55,9 @@ type ContainerManagerSpy struct {
 // always returns false). Tests can use it to simulate name collisions
 // or other lookup scenarios.
 //
+// ImageExistsFn, when non-nil, overrides the default ImageExists behavior
+// (which always returns false).
+//
 // ListContainersResult and InspectContainerResult, when non-nil, override
 // the default zero-value return values of ListContainers and
 // InspectContainer respectively.
@@ -68,6 +71,7 @@ type MockContainerManager struct {
 	Root                   bool
 	RootClone              *MockContainerManager
 	ExistsFn               func(containerName string) bool
+	ImageExistsFn          func(imageName string) bool
 	ListContainersResult   []containermanager.Container
 	InspectContainerResult *containermanager.InspectResult
 	NeedsMigrationResult   *bool
@@ -87,6 +91,7 @@ func (m *MockContainerManager) CloneAsRoot() containermanager.ContainerManager {
 		m.RootClone = &MockContainerManager{
 			Root:                   true,
 			ExistsFn:               m.ExistsFn,
+			ImageExistsFn:          m.ImageExistsFn,
 			ListContainersResult:   m.ListContainersResult,
 			InspectContainerResult: m.InspectContainerResult,
 			NeedsMigrationResult:   m.NeedsMigrationResult,
@@ -156,6 +161,9 @@ func (m *MockContainerManager) NeedsMigration(_ context.Context, containerName s
 
 func (m *MockContainerManager) ImageExists(_ context.Context, imageName string) bool {
 	m.Spy.ImageExists = append(m.Spy.ImageExists, []any{imageName})
+	if m.ImageExistsFn != nil {
+		return m.ImageExistsFn(imageName)
+	}
 	return false
 }
 
