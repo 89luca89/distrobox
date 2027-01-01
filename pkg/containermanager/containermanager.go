@@ -364,6 +364,7 @@ func FilterEnvVars() []string {
 
 	// Excluded prefixes
 	excludedPrefixes := []string{
+		"BASH_FUNC_", // exported bash functions: multiline values, not valid --env entries
 		"CONTAINER_ID",
 		"FPATH",
 		"HOST",
