@@ -30,30 +30,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestInitAddsUserMissingFromPasswdFile runs the "add user" block of
-// distrobox-init through dash. NSS (getent) resolves the user, as it does for
-// systemd-homed users, but `podman exec --user` only reads /etc/passwd, so the
-// user still has to be written there.
-func TestInitAddsUserMissingFromPasswdFile(t *testing.T) {
+// runInitAddUserBlock runs the "add user" block of distrobox-init through dash
+// and returns the passwd and shadow files it leaves behind. NSS (getent)
+// resolves the user, as it does for systemd-homed users, but `podman exec
+// --user` only reads /etc/passwd, so the user still has to be written there.
+func runInitAddUserBlock(t *testing.T, userName, initialShadow string) (string, string) {
+	t.Helper()
+
 	dashPath, err := exec.LookPath("dash")
 	require.NoError(t, err)
 
 	initScript, err := os.ReadFile("assets/distrobox-init")
 	require.NoError(t, err)
-
-	// Extract the block: from its "if" line up to the first top-level "fi".
-	const startMarker = `if ! grep -q "^$(printf '%s' "${container_user_name}"`
-	start := strings.Index(string(initScript), startMarker)
-	require.NotEqual(t, -1, start, "add user block not found in distrobox-init")
-	endRel := strings.Index(string(initScript)[start:], "\nfi\n")
-	require.NotEqual(t, -1, endRel, "end of add user block not found in distrobox-init")
-	block := string(initScript)[start : start+endRel+len("\nfi\n")]
+	block := extractInitBlock(t, string(initScript), `if ! grep -q "^$(printf '%s' "${container_user_name}"`)
 
 	tmpDir := t.TempDir()
 	fakeBin := filepath.Join(tmpDir, "bin")
 	passwd := filepath.Join(tmpDir, "passwd")
+	shadow := filepath.Join(tmpDir, "shadow")
 	require.NoError(t, os.MkdirAll(fakeBin, 0755))
 	require.NoError(t, os.WriteFile(passwd, []byte("root:x:0:0::/root:/bin/sh\n"), 0644))
+	require.NoError(t, os.WriteFile(shadow, []byte(initialShadow), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "group"), nil, 0644))
 
 	// getent resolves the user from a source other than the passwd file, and
@@ -69,7 +66,7 @@ func TestInitAddsUserMissingFromPasswdFile(t *testing.T) {
 	block = strings.ReplaceAll(block, "/etc/", tmpDir+"/")
 
 	script := "set -o errexit\n" +
-		"container_user_name=jay\n" +
+		"container_user_name='" + userName + "'\n" +
 		"container_user_uid=60100\n" +
 		"container_user_gid=60100\n" +
 		"container_user_home=/home/jay\n" +
@@ -82,7 +79,48 @@ func TestInitAddsUserMissingFromPasswdFile(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "add user block failed: %s", out)
 
-	got, err := os.ReadFile(passwd)
+	gotPasswd, err := os.ReadFile(passwd)
 	require.NoError(t, err)
-	assert.Contains(t, string(got), "\njay:x:60100:60100:jay:/home/jay:/bin/sh\n")
+	gotShadow, err := os.ReadFile(shadow)
+	require.NoError(t, err)
+	return string(gotPasswd), string(gotShadow)
+}
+
+func TestInitAddsUserMissingFromPasswdFile(t *testing.T) {
+	// "jaya" only starts like "jay", so its entry must not be taken for jay's.
+	const otherEntries = "root:!:1::::::\njaya:!:1::::::\n"
+
+	cases := []struct {
+		name       string
+		userName   string
+		shadow     string
+		wantShadow string
+	}{
+		{
+			name:       "missing shadow entry is added and newline terminated",
+			userName:   "jay",
+			shadow:     otherEntries,
+			wantShadow: otherEntries + "jay::1::::::\n",
+		},
+		{
+			name:       "existing shadow entry is not duplicated",
+			userName:   "jay",
+			shadow:     otherEntries + "jay::::::::\n",
+			wantShadow: otherEntries + "jay::::::::\n",
+		},
+		{
+			name:       "existing shadow entry of a domain user is not duplicated",
+			userName:   `DOMAIN\jay`,
+			shadow:     otherEntries + `DOMAIN\jay::::::::` + "\n",
+			wantShadow: otherEntries + `DOMAIN\jay::::::::` + "\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			passwd, shadow := runInitAddUserBlock(t, tc.userName, tc.shadow)
+			assert.Contains(t, passwd, "\n"+tc.userName+":x:60100:60100:"+tc.userName+":/home/jay:/bin/sh\n")
+			assert.Equal(t, tc.wantShadow, shadow)
+		})
+	}
 }
