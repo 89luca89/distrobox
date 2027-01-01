@@ -91,18 +91,20 @@ func (c *EphemeralCommand) Execute(ctx context.Context, opts EphemeralOptions) e
 		return fmt.Errorf("ephemeral: %w", createErr)
 	}
 
-	defer func() {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ephemeralCleanupTimeout)
-		defer cancel()
-		rmOpts := RmOptions{
-			ContainerNames: []string{name},
-			Force:          true,
-			NoTTY:          true,
-		}
-		if _, rmErr := c.rmCmd.Execute(cleanupCtx, rmOpts); rmErr != nil {
-			c.printer.PrintWarningln("warning: %s: %s", name, rmErr)
-		}
-	}()
+	if !opts.DryRun {
+		defer func() {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ephemeralCleanupTimeout)
+			defer cancel()
+			rmOpts := RmOptions{
+				ContainerNames: []string{name},
+				Force:          true,
+				NoTTY:          true,
+			}
+			if _, rmErr := c.rmCmd.Execute(cleanupCtx, rmOpts); rmErr != nil {
+				c.printer.PrintWarningln("warning: %s: %s", name, rmErr)
+			}
+		}()
+	}
 
 	// enter into it
 	enterOpts := EnterOptions{
