@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -657,6 +658,15 @@ func TestMigrate_OptionReconstruction_CustomHome(t *testing.T) {
 		Mounts: []containermanager.MountInfo{
 			{Source: v1EntrypointPath, Destination: "/usr/bin/entrypoint"},
 			{Source: "/dev", Destination: "/dev"},
+			// create mounts all of these again, so passing any of them on as a
+			// user volume makes it fail with a duplicate mount destination.
+			{Source: "/home/testuser", Destination: "/home/testuser"},
+			{Source: "/var/home/testuser", Destination: "/var/home/testuser"},
+			{Source: customHome, Destination: customHome},
+			{Source: "/etc/pki/entitlement", Destination: "/run/secrets/etc-pki-entitlement", Options: "ro"},
+			{Source: "/etc/rhsm", Destination: "/run/secrets/rhsm", Options: "ro"},
+			{Source: "/etc/yum.repos.d/redhat.repo", Destination: "/run/secrets/redhat.repo", Options: "ro"},
+			{Source: "/data", Destination: "/data"},
 		},
 	}
 
@@ -678,6 +688,9 @@ func TestMigrate_OptionReconstruction_CustomHome(t *testing.T) {
 
 	if createOpts.ContainerUserCustomHome != customHome {
 		t.Errorf("expected ContainerUserCustomHome %q, got %q", customHome, createOpts.ContainerUserCustomHome)
+	}
+	if want := []string{"/data:/data"}; !slices.Equal(createOpts.AdditionalVolumes, want) {
+		t.Errorf("expected additional volumes %v, got %v", want, createOpts.AdditionalVolumes)
 	}
 }
 

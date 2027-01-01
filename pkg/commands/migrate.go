@@ -215,7 +215,7 @@ func (c *MigrateCommand) migrateContainer(
 	createOpts.ContainerImage = commitTag
 	c.printer.Println("Recreating container '%s'...", name)
 	if err := c.containerManager.Create(ctx, createOpts); err != nil {
-		return fmt.Errorf("failed to recreate container %s: %w", name, err)
+		return fmt.Errorf("failed to recreate container %s, its files are kept in the image %s: %w", name, commitTag, err)
 	}
 
 	c.printer.Println("Container '%s' migrated successfully.", name)
@@ -362,6 +362,21 @@ func (c *MigrateCommand) recoverAdditionalVolumes(
 		"/etc/hosts":                   true,
 		"/etc/resolv.conf":             true,
 		"/etc/hostname":                true,
+		// Red Hat subscription files, mounted when the host has them
+		"/run/secrets/etc-pki-entitlement": true,
+		"/run/secrets/rhsm":                true,
+		"/run/secrets/redhat.repo":         true,
+	}
+
+	// Paths that create mounts at the same place in the container. With a
+	// custom home, the user's own home is mounted as well.
+	regeneratedPaths := map[string]bool{
+		userEnv.Home:                                  true,
+		filepath.Join("/var/home", userEnv.User):      true,
+		filepath.Join("/run", "user", userEnv.UserID): true,
+	}
+	if opts.ContainerUserCustomHome != "" {
+		regeneratedPaths[opts.ContainerUserCustomHome] = true
 	}
 
 	// Standard source paths that are managed by distrobox
@@ -391,17 +406,11 @@ func (c *MigrateCommand) recoverAdditionalVolumes(
 			continue
 		}
 
-		// Skip the home directory and XDG_RUNTIME_DIR mounts: create
-		// regenerates both from the user environment. Only skip when the mount
+		// Skip the home directories and XDG_RUNTIME_DIR mounts: create
+		// regenerates them from the user environment. Only skip when the mount
 		// actually is one of those paths, so user volumes with identical source
 		// and destination (e.g. /opt:/opt) are kept.
-		home := userEnv.Home
-		if opts.ContainerUserCustomHome != "" {
-			home = opts.ContainerUserCustomHome
-		}
-		xdgRuntimeDir := filepath.Join("/run", "user", userEnv.UserID)
-		if mount.Source == mount.Destination &&
-			(mount.Destination == home || mount.Destination == xdgRuntimeDir) {
+		if mount.Source == mount.Destination && regeneratedPaths[mount.Destination] {
 			continue
 		}
 
