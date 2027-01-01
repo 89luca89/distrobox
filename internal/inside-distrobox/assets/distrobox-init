@@ -2571,9 +2571,12 @@ fi
 #
 # In case of AD or LDAP usernames, it is possible we will have a backslach in the name.
 # In that case grep would fail, so we replace the backslash with a point to make the regex work.
+#
+# Only look at /etc/passwd, not getent: podman/docker exec --user read just that file,
+# while NSS may also resolve users that are not in it (eg. systemd-homed users).
 # shellcheck disable=SC1003
 if ! grep -q "^$(printf '%s' "${container_user_name}" | tr '\\' '.'):" /etc/passwd &&
-	! getent passwd "${container_user_uid}"; then
+	! grep -q "^[^:]*:[^:]*:${container_user_uid}:" /etc/passwd; then
 	printf "distrobox: Adding user...\n"
 	if ! useradd \
 		--home-dir "${container_user_home}" \
@@ -2590,7 +2593,11 @@ if ! grep -q "^$(printf '%s' "${container_user_name}" | tr '\\' '.'):" /etc/pass
 			"${container_user_name}" "${container_user_uid}" \
 			"${container_user_gid}" "${container_user_name}" \
 			"${container_user_home}" "${SHELL:-"/bin/bash"}" >> /etc/passwd
-		printf "%s::1::::::" "${container_user_name}" >> /etc/shadow
+		# The user may already have a shadow entry if this container was initialized before.
+		# shellcheck disable=SC1003
+		if ! grep -q "^$(printf '%s' "${container_user_name}" | tr '\\' '.'):" /etc/shadow; then
+			printf "%s::1::::::\n" "${container_user_name}" >> /etc/shadow
+		fi
 
 		# Also add user to any additional groups when useradd failed
 		for group in ${additional_groups}; do
